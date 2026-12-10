@@ -1,5 +1,6 @@
 import xml.etree.ElementTree as ET
 
+from djmanager.library import Library
 from djmanager.traktor import Collection, PathMapper, PlaylistNode, TrackMeta
 
 EXISTING = """<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
@@ -91,3 +92,61 @@ def test_new_entries_are_older_than_their_file_so_traktor_reads_the_cover(tmp_pa
     stamp = datetime(year, month, day, seconds // 3600, seconds % 3600 // 60, seconds % 60, tzinfo=timezone.utc)
     assert (changed - stamp).total_seconds() == 24 * 3600
     assert entry.find("INFO").get("COVERARTID") is None  # Traktor creates its own cover cache
+
+
+def mp3_file(path, cover: bool):
+    """A minimal MP3 (silent MPEG frames), optionally with embedded cover art."""
+    from mutagen.id3 import APIC, ID3, TIT2
+
+    path.write_bytes((b"\xff\xfb\x90\x00" + b"\x00" * 413) * 8)
+    tags = ID3()
+    tags.add(TIT2(encoding=3, text="Song"))
+    if cover:
+        tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=b"\xff\xd8\xff\xe0jpeg"))
+    tags.save(path)
+    return path
+
+
+def test_has_cover(tmp_path):
+    from djmanager.audio import has_cover
+
+    assert has_cover(mp3_file(tmp_path / "with.mp3", cover=True))
+    assert not has_cover(mp3_file(tmp_path / "without.mp3", cover=False))
+    assert not has_cover(tmp_path / "missing.mp3")
+
+
+def test_existing_entries_without_cover_are_repaired_once(env):
+    """Entries written up to 0.5 were newer than their files: Traktor never read the cover."""
+    from conftest import wait
+
+    svc, fake, music, nml = env
+    lib = svc.require_library()
+    files = sorted(lib.file_of(lib.tracks[tid]) for tid in lib.member_ids())  # the two songs
+    with_cover, without = mp3_file(files[0], cover=True), mp3_file(files[1], cover=False)
+    mapper = PathMapper("wine", nml.parents[6])
+
+    def entries():
+        col = Collection(nml, mapper)
+        return col, {p: col.entries[mapper.key(p).lower()] for p in (with_cover, without)}
+
+    wait(svc.submit_write_traktor())
+    col, found = entries()
+    for entry in found.values():  # as 0.5 wrote them: stamped "now", cue points added in Traktor
+        entry.set("MODIFIED_DATE", "2099/1/1")
+        ET.SubElement(entry, "CUE_V2", {"NAME": "Cue 1"})
+    col.save()
+    lib.covers_repaired = False
+
+    job = wait(svc.submit_write_traktor())
+    assert "cover art of 1 songs" in job.result
+    col, found = entries()
+    assert not col.needs_cover(with_cover)
+    assert found[with_cover].get("MODIFIED_DATE") != "2099/1/1"
+    assert found[with_cover].find("CUE_V2") is not None
+    assert found[without].get("MODIFIED_DATE") == "2099/1/1"  # no cover in the file - left alone
+
+    found[with_cover].set("MODIFIED_DATE", "2099/1/1")  # e.g. edited in Traktor afterwards
+    col.save()
+    wait(svc.submit_write_traktor())
+    assert entries()[1][with_cover].get("MODIFIED_DATE") == "2099/1/1"  # repaired only once
+    assert Library.load(music).covers_repaired

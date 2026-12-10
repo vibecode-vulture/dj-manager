@@ -51,7 +51,9 @@ Close Traktor whenever DJ Manager writes the collection. DJ Manager checks for a
 Traktor and refuses to write while it is open.
 
 Downloaded songs carry their cover art in the file. Traktor reads it, together with the other
-tags, when it first loads a song that DJ Manager added to the collection.
+tags, when it first loads a song that DJ Manager added to the collection. Songs added by
+DJ Manager up to 0.5 showed no cover in Traktor; the first Traktor write of a newer version
+repairs them once (only the entry's modified date changes; cue points and grids stay).
 
 ## Concepts
 

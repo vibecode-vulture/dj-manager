@@ -262,6 +262,33 @@ class Collection:
         self.entries[loc.key.lower()] = entry
         return True
 
+    def needs_cover(self, path: Path) -> bool:
+        """An entry without cover art that Traktor will not look for: it has no cover reference
+        and is not older than its file (entries written by DJ Manager up to 0.5)."""
+        entry = self.entries.get(self.mapper.key(path).lower())
+        if entry is None:
+            return False
+        info = entry.find("INFO")
+        if info is not None and info.get("COVERARTID"):
+            return False
+        try:
+            year, month, day = (int(x) for x in entry.get("MODIFIED_DATE", "").split("/"))
+            stamp = datetime(year, month, day, tzinfo=timezone.utc) + timedelta(seconds=int(entry.get("MODIFIED_TIME", "0")))
+            return stamp.timestamp() >= path.stat().st_mtime
+        except (ValueError, OverflowError):
+            return True  # no usable stamp
+        except OSError:
+            return False
+
+    def reread_tags(self, path: Path) -> bool:
+        """Make Traktor read the file's tags and cover art again: stamp the entry older than
+        the file. Nothing else of the entry changes (cue points, grid, rating stay)."""
+        entry = self.entries.get(self.mapper.key(path).lower())
+        if entry is None:
+            return False
+        self._set_stamp(entry, self._stamp_before_file(path))
+        return True
+
     @staticmethod
     def _set_stamp(entry: ET.Element, stamp: datetime) -> None:
         entry.set("MODIFIED_DATE", f"{stamp.year}/{stamp.month}/{stamp.day}")

@@ -147,6 +147,22 @@ def read_info(path: Path) -> AudioInfo:
     return info
 
 
+def has_cover(path: Path) -> bool:
+    """True if the file carries embedded cover art (ID3 APIC, MP4 covr, FLAC/Vorbis picture)."""
+    if mutagen is None:
+        return False
+    try:
+        audio = mutagen.File(path)
+        if audio is None:
+            return False
+        if getattr(audio, "pictures", None):  # FLAC
+            return True
+        keys = [str(k) for k in (audio.tags.keys() if audio.tags is not None else [])]
+    except Exception:
+        return False
+    return any(k.startswith("APIC") or k == "covr" or k.lower() == "metadata_block_picture" for k in keys)
+
+
 def _from_filename(info: AudioInfo, path: Path) -> AudioInfo:
     """'Artist - Title.mp3' fallback for untagged files."""
     info.title = path.stem

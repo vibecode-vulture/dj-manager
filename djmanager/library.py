@@ -116,6 +116,8 @@ class Library:
         # File moves not yet applied to the Traktor collection.
         self.pending_moves: list[PendingMove] = []
         self.initialized = False  # initial folder scan done
+        # Entries written before 0.6 hid the files' cover art from Traktor; repaired once.
+        self.covers_repaired = False
         self._by_spotify: dict[str, str] = {}
         self._by_isrc: dict[str, str] = {}
         self._by_fuzzy: dict[str, list[str]] = {}
@@ -132,6 +134,7 @@ class Library:
         if lib.file.exists():
             raw = json.loads(lib.file.read_text(encoding="utf-8"))
             lib.initialized = raw.get("initialized", True)
+            lib.covers_repaired = raw.get("covers_repaired", False)
             lib.tracks = {t["id"]: Track(**t) for t in raw.get("tracks", [])}
             lib.playlists = {p["key"]: Playlist(**p) for p in raw.get("playlists", [])}
             lib.pending_moves = [PendingMove(**m) for m in raw.get("pending_moves", [])]
@@ -142,6 +145,7 @@ class Library:
         data = {
             "version": self.VERSION,
             "initialized": self.initialized,
+            "covers_repaired": self.covers_repaired,
             "tracks": [asdict(t) for t in self.tracks.values()],
             "playlists": [asdict(p) for p in self.playlists.values()],
             "pending_moves": [asdict(m) for m in self.pending_moves],

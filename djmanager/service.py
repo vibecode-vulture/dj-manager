@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from . import genres, paths
 from .analysis import STYLE_MODEL_FILES, TASK_LABELS, Analyzer, Result, format_key
 from .recommend import RecommendError, run_recommendations
-from .audio import popm_to_stars, read_info
+from .audio import has_cover, popm_to_stars, read_info
 from .backup import BackupManager
 from . import dedupe
 from . import discover
@@ -142,14 +142,32 @@ class Service:
                 path = lib.file_of(track)  # songs that are not downloaded yet stay out of Traktor
                 if path and collection.ensure_entry(TrackMeta(path, track.title, track.artist_line, track.album, track.duration)):
                     added += 1
+            covers = 0 if lib.covers_repaired else self._repair_covers(job, lib, collection)
             nodes = self._playlist_nodes(lib, None)
             count = collection.set_managed_tree(self.settings.traktor_root_folder, nodes)
             collection.save()
             lib.pending_moves.clear()
+            lib.covers_repaired = True
             lib.save()
         msg = f"Traktor: {added} tracks added, {moved} relocated, {count} playlists written ({nml})"
+        if covers:
+            msg += f" - cover art of {covers} songs appears when Traktor loads them"
         job.write(msg)
         return msg
+
+    @staticmethod
+    def _repair_covers(job: Job, lib: Library, collection: Collection) -> int:
+        """One time: songs added by DJ Manager up to 0.5 show no cover art in Traktor, because
+        their entries were newer than the files. Let Traktor read those files again."""
+        repaired = 0
+        for tid in lib.member_ids():
+            track = lib.tracks.get(tid)
+            path = lib.file_of(track) if track else None
+            if path and collection.needs_cover(path) and has_cover(path) and collection.reread_tags(path):
+                repaired += 1
+        if repaired:
+            job.write(f"Cover art: Traktor will read the cover of {repaired} songs from their files")
+        return repaired
 
     def _playlist_nodes(self, lib: Library, parent_key: str | None) -> list[PlaylistNode]:
         nodes = []
