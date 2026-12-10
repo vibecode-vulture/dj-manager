@@ -61,6 +61,9 @@ def track_row(lib: Library, track: Track, source: str | None = None, playlist_ke
     }
 
 
+LIBRARY_WAIT = 0.25  # seconds /api/state waits for a busy library before it answers without
+
+
 def create_app(service: Service | None = None) -> FastAPI:
     svc = service or Service()
     app = FastAPI(title="DJ Manager", version=__version__)
@@ -85,31 +88,50 @@ def create_app(service: Service | None = None) -> FastAPI:
         return {"job": job.summary(len(job.log)) if job else None}
 
     # ------------------------------------------------------------------ state
+    # What /api/state last counted. While a task holds the library for long (checking a big
+    # music folder when DJ Manager starts, writing the Traktor collection), the state is
+    # answered from here instead of waiting: the UI has to stay usable and say what happens.
+    counted: dict = {"analysis": None, "stats": None}
+
     @app.get("/api/state")
     def state():
         nml = svc.nml_path()
         current = svc.jobs.current
         library = svc.library
+        free = library is None or library.lock.acquire(timeout=LIBRARY_WAIT)
+        try:
+            if free:
+                counted["analysis"] = svc.analysis_status()
+                counted["stats"] = {
+                    "tracks": len(library.tracks), "playlists": len(library.playlists),
+                    "removed": len(library.orphans()), "pending_moves": len(library.pending_moves),
+                    "duplicates": sum(len(t.duplicates) for t in library.tracks.values()),  # extra files
+                    "duplicate_songs": sum(1 for t in library.tracks.values() if t.duplicates),
+                } if library else None
+        finally:
+            if free and library is not None:
+                library.lock.release()
+        running = svc.analysis_jobs.current
+        analysis = counted["analysis"] if free else {
+            **(counted["analysis"] or svc.analysis_status(count=False)),
+            "job": running.summary(len(running.log)) if running else None,
+        }
         return {
             "version": __version__,
             "install_mode": paths.install_mode(),
             "update": svc.updater.last.to_dict() if svc.updater.last else None,
             "spotify": svc.spotify.status(),
-            "analysis": svc.analysis_status(),
+            "analysis": analysis,
             "settings": svc.settings.public(),
             "library_loaded": library is not None,
+            "library_busy": not free,
             "nml_path": str(nml) if nml else None,
             "nml_exists": bool(nml and nml.exists()),
             "traktor_running": traktor_running(),
             "deps_installed": svc.deps.is_installed(),
             "busy": svc.jobs.busy,
             "current_job": current.summary(len(current.log)) if current else None,
-            "stats": {
-                "tracks": len(library.tracks), "playlists": len(library.playlists),
-                "removed": len(library.orphans()), "pending_moves": len(library.pending_moves),
-                "duplicates": sum(len(t.duplicates) for t in library.tracks.values()),  # extra files
-                "duplicate_songs": sum(1 for t in library.tracks.values() if t.duplicates),
-            } if library else None,
+            "stats": counted["stats"] if library else None,
         }
 
     @app.post("/api/settings")

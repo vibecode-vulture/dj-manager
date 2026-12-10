@@ -208,11 +208,44 @@ async function refreshState() {
   $("#cnt-removed").textContent = st.removed || "";
   $("#cnt-duplicates").textContent = st.duplicate_songs || "";
   $("#cnt-duplicates").title = st.duplicates ? `${st.duplicate_songs} songs with ${st.duplicates} extra copies on disk` : "";
+  if (S.waiting && !a.library_busy) { S.waiting = false; refresh(); }  // the library is ready: open the view
+  else if (S.waiting) { const el = $("#busy-task"); if (el) el.innerHTML = busyTask(); }
+}
+
+// A task can hold the library for a while (checking a big music folder when DJ Manager starts,
+// writing the Traktor collection). Requests for songs wait for it, so until it has finished
+// the view says so instead of looking stuck; refreshState() opens it afterwards.
+const NEEDS_NO_LIBRARY = ["settings", "deps", "backups"];
+let waitTimer = null;
+
+function waitForLibrary() {
+  S.waiting = true;
+  if (waitTimer) return;
+  waitTimer = setInterval(() => {
+    if (S.waiting) return refreshState();
+    clearInterval(waitTimer);
+    waitTimer = null;
+  }, 1000);
+}
+
+function busyTask() {
+  const job = S.app?.current_job;
+  if (!job) return "DJ Manager is working on the library.";
+  return `Running: <b>${esc(job.title)}</b>${job.progress != null ? ` · ${Math.round(job.progress * 100)}%` : ""}`;
+}
+
+function busyPanel() {
+  return `<div class="empty">
+    <h3><span class="spinner"></span>Loading the library…</h3>
+    <p id="busy-task">${busyTask()}</p>
+    <p>With a big library this takes a while. Please wait - the songs appear here as soon as it has finished.<br>
+    The log below shows the progress. Settings, Dependencies and Backups can be used meanwhile.</p>
+  </div>`;
 }
 
 async function refresh() {
   await refreshState();
-  S.tree = await api("GET", "/api/tree").catch(() => []);
+  if (S.app && !S.app.library_busy) S.tree = await api("GET", "/api/tree").catch(() => []);
   render();
 }
 
@@ -229,7 +262,8 @@ function findNode(key, nodes = S.tree) {
 function renderTree() {
   const root = $("#tree");
   if (!S.tree.length) {
-    root.innerHTML = `<div class="node implicit"><span class="ico"></span><span class="name">no genres yet</span></div>`;
+    const text = !S.app || S.app.library_busy ? "loading…" : "no genres yet";
+    root.innerHTML = `<div class="node implicit"><span class="ico"></span><span class="name">${text}</span></div>`;
     return;
   }
   const build = (nodes) => nodes.map((n) => {
@@ -291,8 +325,21 @@ async function render() {
   const deck = $("#deck");
   const view = $("#view");
   deck.innerHTML = "";
-  if (S.app && !S.app.library_loaded && !["settings", "deps", "backups"].includes(S.view.type)) {
+  S.waiting = false;
+  if (!S.app) {  // the server has not answered yet
+    view.innerHTML = `<div class="empty"><h3><span class="spinner"></span>Starting DJ Manager…</h3></div>`;
+    view.dataset.type = "";
+    waitForLibrary();
+    return;
+  }
+  if (!S.app.library_loaded && !NEEDS_NO_LIBRARY.includes(S.view.type)) {
     view.innerHTML = welcome();
+    return;
+  }
+  if (S.app.library_busy && !NEEDS_NO_LIBRARY.includes(S.view.type)) {
+    view.innerHTML = busyPanel();
+    view.dataset.type = "";
+    waitForLibrary();
     return;
   }
   if (!view.dataset.type || view.dataset.type !== S.view.type + (S.view.key || "")) {

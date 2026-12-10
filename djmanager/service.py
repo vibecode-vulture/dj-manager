@@ -446,10 +446,11 @@ class Service:
         return {t for t in enabled if t == "base" or (t == "features" and s.features_auto)
                 or (t == "styles" and s.styles_auto)}
 
-    def analysis_status(self) -> dict:
+    def analysis_status(self, count: bool = True) -> dict:
+        """count=False leaves the numbers at 0 and does not wait for the library."""
         lib = self.library
         counts = {task: {"done": 0, "pending": 0, "failed": 0} for task in self.STATUS_FIELD}
-        if lib:
+        if lib and count:
             with lib.lock:
                 for track in self._analysable(lib):
                     for task, attr in self.STATUS_FIELD.items():

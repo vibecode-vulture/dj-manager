@@ -178,3 +178,40 @@ def test_playlists_update_on_start_only_when_enabled(home, monkeypatch):
     service.settings.update_playlists_on_start = True
     service.startup()
     assert calls == [1]
+
+
+def test_state_answers_while_a_task_holds_the_library(env):
+    """A long task (checking a big music folder at start) must not freeze the UI's state."""
+    import threading
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from djmanager.api import create_app
+
+    svc, fake, music, nml = env
+    client = TestClient(create_app(svc))
+    before = client.get("/api/state").json()
+    assert before["library_busy"] is False and before["stats"]["tracks"] == 2
+
+    holding, done = threading.Event(), threading.Event()
+
+    def task():
+        with svc.library.lock:
+            holding.set()
+            done.wait(10)
+
+    thread = threading.Thread(target=task)
+    thread.start()
+    holding.wait(5)
+    try:
+        start = time.time()
+        busy = client.get("/api/state").json()
+        assert time.time() - start < 3
+        assert busy["library_busy"] is True and busy["library_loaded"] is True
+        assert busy["stats"] == before["stats"]  # the last known numbers
+        assert busy["analysis"]["tasks"] == before["analysis"]["tasks"] and busy["settings"]
+    finally:
+        done.set()
+        thread.join()
+    assert client.get("/api/state").json()["library_busy"] is False

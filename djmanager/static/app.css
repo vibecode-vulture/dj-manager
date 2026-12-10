@@ -190,6 +190,8 @@ table.simple { width: 100%; border-collapse: collapse; }
 
 .empty { padding: 60px 20px; text-align: center; color: var(--muted); }
 .empty h3 { color: var(--text); font-weight: 500; font-size: 18px; }
+.spinner { display: inline-block; width: 14px; height: 14px; margin-right: 10px; vertical-align: -1px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- console */
 .console { background: var(--panel); }
