@@ -71,3 +71,23 @@ def test_collection_roundtrip(wine, tmp_path):
     top = root.find("PLAYLISTS/NODE/SUBNODES")
     assert [n.get("NAME") for n in top.findall("NODE")] == ["My own", "DJ Manager"]
     assert top.findall("NODE")[1].find("SUBNODES/NODE/SUBNODES/NODE/PLAYLIST").get("UUID") == uuid_before
+
+
+def test_new_entries_are_older_than_their_file_so_traktor_reads_the_cover(tmp_path):
+    """Traktor reads tags and cover art only from files newer than their entry."""
+    import os
+    from datetime import datetime, timezone
+
+    song = tmp_path / "song.mp3"
+    song.write_bytes(b"x")
+    changed = datetime(2026, 3, 1, 0, 30, 15, tzinfo=timezone.utc)  # just after midnight
+    os.utime(song, (changed.timestamp(), changed.timestamp()))
+
+    col = Collection(tmp_path / "collection.nml", PathMapper("wine", tmp_path / "prefix"))
+    assert col.ensure_entry(TrackMeta(song, "Song", "Artist"))
+    entry = col.collection.find("ENTRY")
+    year, month, day = (int(x) for x in entry.get("MODIFIED_DATE").split("/"))
+    seconds = int(entry.get("MODIFIED_TIME"))
+    stamp = datetime(year, month, day, seconds // 3600, seconds % 3600 // 60, seconds % 60, tzinfo=timezone.utc)
+    assert (changed - stamp).total_seconds() == 24 * 3600
+    assert entry.find("INFO").get("COVERARTID") is None  # Traktor creates its own cover cache

@@ -19,12 +19,14 @@ import subprocess
 import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PureWindowsPath
 
 from . import paths
 
 XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="no" ?>\n'
+# how much older than its file a new entry is stamped (clock and time zone differences)
+STAMP_MARGIN = timedelta(days=1)
 
 
 class TraktorError(RuntimeError):
@@ -236,11 +238,11 @@ class Collection:
         now = datetime.now()
         date = f"{now.year}/{now.month}/{now.day}"
         entry = ET.SubElement(self.collection, "ENTRY", {
-            "MODIFIED_DATE": date,
-            "MODIFIED_TIME": str(now.hour * 3600 + now.minute * 60 + now.second),
+            "MODIFIED_DATE": "", "MODIFIED_TIME": "",  # first, like Traktor writes them
             "TITLE": meta.title or meta.path.stem,
             "ARTIST": meta.artist,
         })
+        self._set_stamp(entry, self._stamp_before_file(meta.path))
         ET.SubElement(entry, "LOCATION", {
             "DIR": loc.dir, "FILE": loc.file, "VOLUME": loc.volume,
             "VOLUMEID": self._volume_ids.get(loc.volume, loc.volume),
@@ -259,6 +261,28 @@ class Collection:
         ET.SubElement(entry, "INFO", info)
         self.entries[loc.key.lower()] = entry
         return True
+
+    @staticmethod
+    def _set_stamp(entry: ET.Element, stamp: datetime) -> None:
+        entry.set("MODIFIED_DATE", f"{stamp.year}/{stamp.month}/{stamp.day}")
+        entry.set("MODIFIED_TIME", str(stamp.hour * 3600 + stamp.minute * 60 + stamp.second))
+
+    @staticmethod
+    def _stamp_before_file(path: Path) -> datetime:
+        """Modified stamp (UTC, like Traktor's) of a new entry: one day before the file's.
+
+        Traktor reads a file's tags - title, artist and the embedded cover art - only when the
+        file is newer than its entry. An entry stamped "now" is newer than the file that was
+        downloaded a moment before, so Traktor never looked into the file and showed no cover.
+        """
+        try:
+            changed = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+        except (OSError, OverflowError, ValueError):
+            changed = datetime.now(timezone.utc)
+        try:
+            return changed - STAMP_MARGIN
+        except OverflowError:
+            return changed
 
     def cue_data(self, path: Path) -> int:
         """How much the user worked with this file in Traktor: cue points (+1 for an analysed grid)."""

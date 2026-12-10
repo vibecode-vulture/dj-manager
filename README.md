@@ -50,6 +50,9 @@ First start:
 Close Traktor whenever DJ Manager writes the collection. DJ Manager checks for a running
 Traktor and refuses to write while it is open.
 
+Downloaded songs carry their cover art in the file. Traktor reads it, together with the other
+tags, when it first loads a song that DJ Manager added to the collection.
+
 ## Concepts
 
 | Term | Meaning |
