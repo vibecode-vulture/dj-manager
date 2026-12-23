@@ -47,6 +47,8 @@ class Track:
     # Songs of a Spotify playlist that could not be downloaded have no file yet (path "").
     download_status: str = ""          # "" ok, "failed" (retried), "unavailable" (not on YouTube)
     download_error: str = ""
+    # YouTube link the user chose for a song that was not found (or found wrong) by the search.
+    youtube_url: str = ""
     rating: int | None = None          # 1-5 stars from the file's tags
     rating_traktor: int | None = None  # 1-5 stars from Traktor's collection (fallback)
     mtime: float = 0.0                 # file modification time when the tags were read

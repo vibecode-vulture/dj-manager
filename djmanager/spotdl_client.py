@@ -250,6 +250,8 @@ class SpotdlClient:
         duration = read_info(file).duration
         if not duration:
             return False
+        if song.raw.get("download_url"):
+            return True  # a video the user chose may be another version than Spotify's
         return not song.duration or duration >= song.duration * 0.9
 
     @staticmethod

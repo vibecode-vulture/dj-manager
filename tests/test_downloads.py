@@ -1,5 +1,7 @@
 """Songs that cannot be downloaded stay in the genre, marked, and can be retried or linked."""
 
+import time
+
 from conftest import URL_B, song, traktor_playlists, wait
 
 SID = lambda name: name.ljust(22, "x")[:22]  # noqa: E731
@@ -77,6 +79,59 @@ def test_rescan_links_a_file_dropped_into_the_folder(env):
     wait(svc.submit_rescan())
     assert gone.path == "techno/acid/Some Artist - Gone Track.mp3" and gone.download_status == ""
     assert len(svc.library.tracks) == count  # linked to the waiting entry, not a new track
+
+
+def test_download_from_a_youtube_link_the_user_gives(env):
+    """A song that the search does not find can be downloaded from a link the user chooses."""
+    import pytest
+
+    from djmanager.service import ServiceError
+
+    svc, fake, music, nml = setup(env, [song("gone", "A", "Gone")])
+    fake.unavailable.add(SID("gone"))
+    wait(svc.submit_edit_link("techno_acid", URL_B))
+    gone = by_title(svc, "Gone")
+    assert gone.download_status == "unavailable"
+
+    for bad in ("", "https://example.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/playlist?list=PL123"):
+        with pytest.raises(ServiceError):
+            svc.submit_youtube_link(gone.id, bad, "techno_acid")
+
+    wait(svc.submit_youtube_link(gone.id, " https://youtu.be/dQw4w9WgXcQ?si=abc ", "techno_acid"))
+    assert fake.links[SID("gone")] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert gone.path == "techno/acid/A - Gone.mp3" and (music / gone.path).exists()
+    assert gone.download_status == "" and gone.youtube_url == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert any(k.endswith("/:techno/:acid/:A - Gone.mp3") for k in traktor_playlists(nml)["techno_acid"])
+    with pytest.raises(ServiceError):  # it has a file now
+        svc.submit_youtube_link(gone.id, "https://youtu.be/dQw4w9WgXcQ")
+
+
+def test_a_failed_youtube_link_is_kept_for_the_next_update(env):
+    svc, fake, music, nml = setup(env, [song("gone", "A", "Gone")])
+    fake.unavailable.add(SID("gone"))
+    wait(svc.submit_edit_link("techno_acid", URL_B))
+    gone = by_title(svc, "Gone")
+    fake.fail.add(SID("gone"))  # e.g. YouTube refuses the download right now
+    job = svc.submit_youtube_link(gone.id, "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDAMVM", "techno_acid")
+    while job.status in ("queued", "running"):
+        time.sleep(0.02)
+    assert job.status == "failed" and "Could not download" in job.error
+    assert gone.download_status == "failed" and not gone.path
+
+    fake.fail.clear()
+    wait(svc.submit_sync("techno_acid"))  # a normal update uses the link
+    assert fake.links[SID("gone")] == "https://music.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert gone.path and gone.download_status == ""
+
+
+def test_youtube_url():
+    from djmanager.util import youtube_url
+
+    assert youtube_url("youtube.com/watch?list=PL1&v=dQw4w9WgXcQ&t=10s") == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert youtube_url("https://m.youtube.com/shorts/dQw4w9WgXcQ") == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert youtube_url("https://www.youtube.com/watch?v=short") is None
+    assert youtube_url("https://open.spotify.com/track/abc") is None
+    assert youtube_url("https://evil.example/?u=https://www.youtube.com/watch?v=dQw4w9WgXcQ") is None
 
 
 def test_library_songs_are_complete_for_spotdl():

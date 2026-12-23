@@ -77,6 +77,15 @@ Updating all of them whenever DJ Manager starts can be switched on in Settings �
 Songs are identified by the Spotify URL that spotdl embeds, then by ISRC, then by
 artist + title (± 3 s duration).
 
+Songs that could not be downloaded stay in the genre, marked **DOWNLOAD FAILED** (tried again
+with the next update) or **NOT ON YOUTUBE** (the search found nothing; **↻ RETRY DOWNLOADS**
+searches again). For both there are two ways to get the song:
+
+- **YOUTUBE…** - paste the link of a YouTube or YouTube Music video. The song is downloaded
+  from that video and tagged like every other download (title, artist, album and cover from
+  Spotify). The link is kept, so a failed download is tried again with it.
+- **LINK FILE…** - use a file you downloaded yourself. It moves into the genre's folder.
+
 **Removing a playlist** deletes its Traktor playlist and folder. Files still used by other
 playlists move into one of their folders, and the rest move to `<music>/_removed/<key>/`.
 Moves are applied to the Traktor collection entries, so cue points and beat grids survive.

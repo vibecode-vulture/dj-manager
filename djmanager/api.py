@@ -55,7 +55,7 @@ def track_row(lib: Library, track: Track, source: str | None = None, playlist_ke
         "rating": track.stars, "rating_source": "file" if track.rating is not None else "traktor" if track.rating_traktor else "",
         "bpm": track.bpm, "key": format_key(track.key, notation), "key_sort": key_sort(track.key),
         "analysis": track.analysis, "analysis_error": track.analysis_error,
-        "download_error": track.download_error, "has_file": exists,
+        "download_error": track.download_error, "has_file": exists, "youtube_url": track.youtube_url,
         "stored_in": stored_elsewhere(lib, track, playlist_key) if exists else "",
         "energy": track.energy, "styles": [[label.split("---")[-1], p] for label, p in track.styles[:3]],
     }
@@ -289,6 +289,10 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.post("/api/playlists/{key}/retry-downloads")
     def retry_downloads(key: str):
         return job_ref(svc.submit_retry_downloads(key))
+
+    @app.post("/api/tracks/{track_id}/youtube")
+    def youtube_link(track_id: str, data: dict = Body(...)):
+        return job_ref(svc.submit_youtube_link(track_id, data.get("url", ""), data.get("playlist")))
 
     @app.post("/api/tracks/{track_id}/link")
     def link_file(track_id: str, data: dict = Body(...)):

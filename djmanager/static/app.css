@@ -258,7 +258,7 @@ table.simple { width: 100%; border-collapse: collapse; }
 .badge.failed { background: var(--orange); color: var(--orange-ink); }
 .badge.unavailable { background: var(--control); color: var(--red); }
 .tracks tr.st-failed td, .tracks tr.st-unavailable td { color: var(--muted); }
-.tracks tr.st-failed td.st, .tracks tr.st-unavailable td.st { white-space: nowrap; overflow: visible; }
+.tracks tr.st-failed td.st, .tracks tr.st-unavailable td.st { white-space: normal; overflow: visible; line-height: 22px; }
 .tracks td .btn.tiny { padding: 1px 6px; font-size: 10px; }
 
 /* ---------- duplicates */

@@ -24,7 +24,7 @@ from .spotdl_client import RemoteSong, SpotdlClient, unique_songs
 from .spotify_api import SONG_FIELDS, SpotifyAPI, SpotifyAPIError, playlist_id, to_spotdl_song
 from .updater import Updater
 from .traktor import Collection, PlaylistNode, TrackMeta, TraktorError, find_collections, mapper_for, traktor_running
-from .util import AUDIO_EXTENSIONS, is_spotify_playlist_url, move_file, now_iso, safe_filename, unique_path
+from .util import AUDIO_EXTENSIONS, is_spotify_playlist_url, move_file, now_iso, safe_filename, unique_path, youtube_url
 
 
 class ServiceError(RuntimeError):
@@ -232,7 +232,7 @@ class Service:
                     job.write(f"FAILED to download: {', '.join(song.artists)} - {song.title} ({song.url})")
                 for song in (s for s in to_download if s.spotify_id in unavailable):
                     job.write(f"NOT ON YOUTUBE: {', '.join(song.artists)} - {song.title} ({song.url}) - "
-                              f"download it yourself and link the file")
+                              f"give a YouTube link, or download it yourself and link the file")
             lib.save()
         added = downloaded
         if job.cancel_requested:
@@ -273,6 +273,11 @@ class Service:
         folder.mkdir(parents=True, exist_ok=True)
         failed: list[RemoteSong] = []      # technical errors (after all retries)
         unavailable: dict[str, str] = {}  # not found on YouTube
+        for song in to_download:  # a link the user gave is used instead of the search
+            link = known[song.spotify_id].youtube_url if song.spotify_id in known else ""
+            if link:
+                song.raw = {**song.raw, "download_url": link}
+                job.write(f"Using your YouTube link for {', '.join(song.artists)} - {song.title}: {link}")
         pending, downloaded = list(to_download), 0
         for attempt in range(1 + max(0, self.settings.download_retries)):
             if not pending or job.cancel_requested:
@@ -876,6 +881,41 @@ class Service:
             return result
         return self.jobs.submit(f"Retry downloads of {key}", run, dedupe=True)
 
+    def submit_youtube_link(self, track_id: str, url: str, key: str | None = None) -> Job:
+        """Download a song that has no file (e.g. not found on YouTube) from a link the user gives."""
+        lib = self.require_library()
+        track = lib.tracks.get(track_id)
+        if track is None:
+            raise ServiceError("Song not found")
+        if lib.has_file(track):
+            raise ServiceError("This song already has a file")
+        if not track.spotify_id:
+            raise ServiceError("Only songs from Spotify can be downloaded - link a file instead")
+        link = youtube_url(url)
+        if link is None:
+            raise ServiceError("Enter the link of a YouTube video, e.g. https://www.youtube.com/watch?v=...")
+        playlists = lib.playlists_of(track_id)
+        target = next((p for p in playlists if key and p.key == key), playlists[0] if playlists else None)
+        if target is None:
+            raise ServiceError("The song is in no genre")
+
+        def run(job: Job) -> str:
+            with lib.lock:
+                track.youtube_url = link  # kept: a failed download is retried with it
+                lib.save()
+            song = self._remote_song(track)
+            failed, _, downloaded = self._download_missing(job, lib, target, [song], {song.spotify_id: track}, {})
+            with lib.lock:
+                if downloaded:
+                    track.duration = read_info(lib.abs_path(track.path)).duration or track.duration
+                lib.save()
+            if not downloaded:
+                raise ServiceError(f"Could not download {link} - see the log. Check the link, or try again later")
+            self.write_traktor(job, "downloading a song from a YouTube link")
+            self.auto_analyze()
+            return f"Downloaded from your YouTube link: {track.path}"
+        return self.jobs.submit(f"Download {track.title} from YouTube link", run)
+
     def submit_link_file(self, track_id: str, file: str, key: str | None = None) -> Job:
         """Use a file the user downloaded for a song that has none (e.g. not on YouTube)."""
         lib = self.require_library()
@@ -1120,7 +1160,7 @@ class Service:
                 job.write(f"FAILED to download: {', '.join(song.artists)} - {song.title} ({song.url})")
             for song in (s for s in to_download if s.spotify_id in unavailable):
                 job.write(f"NOT ON YOUTUBE: {', '.join(song.artists)} - {song.title} ({song.url}) - "
-                          f"download it yourself and link the file")
+                          f"give a YouTube link, or download it yourself and link the file")
             lib.save()
         return (f"{pl.key}: {len(songs)} songs added, {downloaded} downloaded, {len(failed)} failed"
                 + (f", {len(unavailable)} not on YouTube" if unavailable else ""))

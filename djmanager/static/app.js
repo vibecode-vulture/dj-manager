@@ -456,7 +456,7 @@ function renderTable(view, opts) {
     if (r.status === "ok") return (r.source === "spotify" ? `<span class="badge spotify">SPOTIFY</span>` : "") + elsewhere(r);
     const label = `<span class="badge ${r.status}" title="${esc(r.download_error || "")}">${STATUS_LABEL[r.status] || r.status.toUpperCase()}</span>`;
     return STATUS_LABEL[r.status]
-      ? `${label} <button class="btn tiny" data-link="${esc(r.id)}" title="Use a file you downloaded yourself">LINK FILE…</button>`
+      ? `${label}<br>${r.spotify_id ? `<button class="btn tiny" data-youtube="${esc(r.id)}" title="Download this song from a YouTube link you choose">YOUTUBE…</button> ` : ""}<button class="btn tiny" data-link="${esc(r.id)}" title="Use a file you downloaded yourself">LINK FILE…</button>`
       : label;
   };
   view.innerHTML = `
@@ -505,7 +505,7 @@ function renderTable(view, opts) {
     $$("tbody tr", view).forEach((tr) => tr.addEventListener("click", (ev) => {
       const id = tr.dataset.id;
       const row = S.rows.find((r) => r.id === id);
-      if (ev.target.closest("[data-link]")) return;  // the LINK FILE button, not a selection
+      if (ev.target.closest("[data-link], [data-youtube]")) return;  // a button, not a selection
       if (row && row.status === "deleted") return;
       if (ev.shiftKey && S.lastClicked) {
         const ids = S.visible.map((r) => r.id);
@@ -663,9 +663,28 @@ function linkFile(trackId) {
   }, "audio");
 }
 
+function youtubeLink(trackId) {
+  const r = S.rows.find((x) => x.id === trackId);
+  if (!r) return;
+  const search = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${r.artists} ${r.title}`)}`;
+  modal("DOWNLOAD FROM A YOUTUBE LINK", `
+    <div class="field"><label>Song</label><span>${esc(r.artists)} - ${esc(r.title)}</span></div>
+    <div class="field"><label>YouTube link</label><input type="text" id="yt-url" value="${esc(r.youtube_url || "")}" placeholder="https://www.youtube.com/watch?v=…"></div>
+    <p class="help">The song is downloaded from this video instead of the one the search finds, and gets its title, artist and cover from Spotify.
+    <a href="${esc(search)}" target="_blank">Search for it on YouTube</a></p>`,
+  [{ label: "Cancel" }, { label: "Download", cls: "accent", action: async (root) => {
+    const res = await act(() => api("POST", `/api/tracks/${encodeURIComponent(trackId)}/youtube`,
+      { url: $("#yt-url", root).value, playlist: S.view.type === "genre" ? S.view.key : null }));
+    if (!res) return true;  // e.g. not a YouTube link: keep the dialog open
+    if (res.job) follow(res.job);
+  } }]);
+}
+
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-link]");
   if (b) { ev.stopPropagation(); linkFile(b.dataset.link); }
+  const y = ev.target.closest("[data-youtube]");
+  if (y) { ev.stopPropagation(); youtubeLink(y.dataset.youtube); }
 });
 
 function syncPlaylist(key) {

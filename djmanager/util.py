@@ -77,6 +77,18 @@ def spotify_id_from_url(url: str | None) -> str | None:
     return match.group(1) if match else None
 
 
+def youtube_url(url: str) -> str | None:
+    """The link of one YouTube / YouTube Music video, without playlist and tracking parameters."""
+    url = (url or "").strip()
+    match = (re.fullmatch(r"(?:https?://)?(?:www\.|m\.|music\.)?youtube\.com/watch\?(?:[^#\s]*&)?v=([\w-]{11})(?:[&#]\S*)?", url)
+             or re.fullmatch(r"(?:https?://)?youtu\.be/([\w-]{11})(?:[?#]\S*)?", url)
+             or re.fullmatch(r"(?:https?://)?(?:www\.|m\.)?youtube\.com/(?:shorts|live|embed)/([\w-]{11})(?:[?#/]\S*)?", url))
+    if not match:
+        return None
+    host = "music.youtube.com" if "music.youtube.com" in url.split("/watch")[0] else "www.youtube.com"
+    return f"https://{host}/watch?v={match.group(1)}"
+
+
 def is_spotify_playlist_url(url: str) -> bool:
     return bool(
         re.search(r"open\.spotify\.com/(?:intl-[a-z]+/)?(playlist|album)/[A-Za-z0-9]+", url or "")

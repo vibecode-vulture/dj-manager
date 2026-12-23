@@ -28,6 +28,7 @@ class FakeSpotdl:
         self.unavailable: set[str] = set()   # "not found on YouTube"
         self.flaky: dict[str, int] = {}      # spotify id -> attempts that fail before it works
         self.attempts: dict[str, int] = {}
+        self.links: dict[str, str | None] = {}  # spotify id -> YouTube link it was downloaded from
         self.last_unavailable: dict[str, str] = {}
         self.staging = staging
 
@@ -41,13 +42,14 @@ class FakeSpotdl:
         self.last_unavailable = {}
         for s in songs:
             self.attempts[s.spotify_id] = self.attempts.get(s.spotify_id, 0) + 1
-            if s.spotify_id in self.unavailable:
+            if s.spotify_id in self.unavailable and not s.raw.get("download_url"):
                 self.last_unavailable[s.spotify_id] = "not found on YouTube"
                 continue
             if s.spotify_id in self.fail:
                 continue
             if self.flaky.get(s.spotify_id, 0) >= self.attempts[s.spotify_id]:
                 continue
+            self.links[s.spotify_id] = s.raw.get("download_url")
             f = folder / f"{s.spotify_id}.mp3"
             f.write_bytes(b"fake")
             out[s.spotify_id] = f
