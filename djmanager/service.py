@@ -21,7 +21,7 @@ from .library import REMOVED_FOLDER, SOURCE_LOCAL, SOURCE_SPOTIFY, Library, Play
 from .scanner import scan
 from .settings import SettingsStore
 from .spotdl_client import RemoteSong, SpotdlClient, unique_songs
-from .spotify_api import SpotifyAPI, SpotifyAPIError, playlist_id, to_spotdl_song
+from .spotify_api import SONG_FIELDS, SpotifyAPI, SpotifyAPIError, playlist_id, to_spotdl_song
 from .updater import Updater
 from .traktor import Collection, PlaylistNode, TrackMeta, TraktorError, find_collections, mapper_for, traktor_running
 from .util import AUDIO_EXTENSIONS, is_spotify_playlist_url, move_file, now_iso, safe_filename, unique_path
@@ -1133,11 +1133,18 @@ class Service:
             t = lib.tracks.get(tid)
             if src != SOURCE_LOCAL or not t or not t.spotify_id or lib.has_file(t):
                 continue
-            songs.append(RemoteSong.from_dict({
-                "song_id": t.spotify_id, "name": t.title, "artists": t.artists, "artist": t.artists[0] if t.artists else "",
-                "album_name": t.album, "duration": t.duration, "isrc": t.isrc,
-                "url": f"https://open.spotify.com/track/{t.spotify_id}"}))
+            songs.append(self._remote_song(t))
         return songs
+
+    @staticmethod
+    def _remote_song(t: Track) -> RemoteSong:
+        """A song of the library as spotdl needs it; spotdl reads the other tags from Spotify."""
+        # every field of spotdl's Song has to be there; it fills the empty ones from Spotify
+        return RemoteSong.from_dict({
+            **{name: None for name in SONG_FIELDS},
+            "song_id": t.spotify_id, "name": t.title, "artists": t.artists, "artist": t.artists[0] if t.artists else "",
+            "album_name": t.album or None, "duration": t.duration, "isrc": t.isrc or None,
+            "url": f"https://open.spotify.com/track/{t.spotify_id}"})
 
     def submit_spotify_connect(self) -> Job:
         def run(job: Job) -> str:

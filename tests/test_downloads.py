@@ -77,3 +77,15 @@ def test_rescan_links_a_file_dropped_into_the_folder(env):
     wait(svc.submit_rescan())
     assert gone.path == "techno/acid/Some Artist - Gone Track.mp3" and gone.download_status == ""
     assert len(svc.library.tracks) == count  # linked to the waiting entry, not a new track
+
+
+def test_library_songs_are_complete_for_spotdl():
+    """spotdl refuses a song without all of its fields; the empty ones it reads from Spotify."""
+    from djmanager.library import Track
+    from djmanager.service import Service
+    from djmanager.spotify_api import SONG_FIELDS
+
+    raw = Service._remote_song(Track(id="1", path="", title="Gone", artists=["A", "B"], spotify_id=SID("gone"))).raw
+    assert set(SONG_FIELDS) <= set(raw)
+    assert raw["name"] == "Gone" and raw["artist"] == "A" and raw["song_id"] == SID("gone")
+    assert raw["album_name"] is None and raw["cover_url"] is None and raw["download_url"] is None
