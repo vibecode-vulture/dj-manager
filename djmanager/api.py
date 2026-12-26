@@ -192,6 +192,7 @@ def create_app(service: Service | None = None) -> FastAPI:
                     "last_synced": pl.last_synced if pl else "",
                     "last_error": pl.last_error if pl else "",
                     "blacklist": len(pl.blacklist) if pl else 0,
+                    "not_found": list(pl.not_found) if pl else [],
                     "children": [node(c) for c in library.genre_children(key)],
                 }
             return [node(k) for k in library.genre_children(None)]
@@ -299,6 +300,15 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.post("/api/tracks/{track_id}/link")
     def link_file(track_id: str, data: dict = Body(...)):
         return job_ref(svc.submit_link_file(track_id, data.get("path", ""), data.get("playlist")))
+
+    @app.post("/api/playlists/{key}/youtube")
+    def add_youtube(key: str, data: dict = Body(...)):
+        items = [i for i in data.get("links") or [] if isinstance(i, dict)]
+        return job_ref(svc.submit_add_youtube(key, items))
+
+    @app.delete("/api/playlists/{key}/not-found")
+    def clear_not_found(key: str):
+        return svc.clear_not_found(key)
 
     @app.post("/api/playlists/{key}/create-spotify")
     def create_spotify(key: str):

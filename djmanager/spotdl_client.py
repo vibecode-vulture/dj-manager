@@ -87,6 +87,38 @@ for i, query in enumerate(queries):
     with open(cfg["out"], "w", encoding="utf-8") as handle:
         json.dump(out, handle, ensure_ascii=False)
 """
+INFO_SCRIPT = r"""
+import json, sys
+cfg = json.loads(sys.argv[1])
+try:
+    import yt_dlp
+except Exception as exc:
+    print("DJM_UNSUPPORTED: " + repr(exc), flush=True)
+    sys.exit(3)
+opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}
+if cfg.get("cookies"):
+    opts["cookiefile"] = cfg["cookies"]
+out = {}
+with yt_dlp.YoutubeDL(opts) as ydl:
+    for url in cfg["urls"]:
+        try:
+            info = ydl.extract_info(url, download=False, process=False)
+        except Exception as exc:
+            print(f"Could not read {url}: {exc}", flush=True)
+            continue
+        artists = info.get("artists") or [a.strip() for a in (info.get("artist") or "").split(",") if a.strip()]
+        song = bool(info.get("track") and artists)
+        thumbs = [t for t in info.get("thumbnails") or [] if t.get("url")]
+        out[url] = {
+            "video_id": info.get("id") or "", "title": info.get("track") if song else info.get("title") or "",
+            "artists": artists if song else [info.get("channel") or info.get("uploader") or ""],
+            "album": info.get("album") or "" if song else "", "duration": info.get("duration") or 0,
+            "cover": info.get("thumbnail") or (thumbs[-1]["url"] if thumbs else ""),
+            "kind": "song" if song else "video",
+        }
+with open(cfg["out"], "w", encoding="utf-8") as handle:
+    json.dump(out, handle, ensure_ascii=False)
+"""
 PROGRESS = re.compile(r"(\d+)/(\d+) complete")
 
 
@@ -235,6 +267,21 @@ class SpotdlClient:
             out.unlink(missing_ok=True)
             if job is not None:
                 job.progress = None
+
+    def youtube_info(self, urls: list[str], log=print) -> dict[str, dict]:
+        """What YouTube says about videos (link -> title, artists, length, ...); unreadable ones are left out."""
+        if not urls:
+            return {}
+        self._require()
+        out = paths.work_dir() / f"info-{uuid.uuid4().hex[:8]}.json"
+        cfg = {"urls": urls, "out": str(out), "cookies": self.settings.cookie_file or ""}
+        try:
+            code, lines = self._stream([str(self.deps.python), "-c", INFO_SCRIPT, json.dumps(cfg)], log)
+            if code != 0:
+                raise SpotdlError(f"Reading the YouTube links failed (exit {code}): " + " | ".join(lines[-5:]))
+            return json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
+        finally:
+            out.unlink(missing_ok=True)
 
     def download(self, songs: list[RemoteSong], log=print) -> dict[str, Path]:
         """Download songs into a fresh staging folder. Returns spotify id -> file."""

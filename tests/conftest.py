@@ -31,7 +31,11 @@ class FakeSpotdl:
         self.links: dict[str, str | None] = {}  # spotify id -> YouTube link it was downloaded from
         self.last_unavailable: dict[str, str] = {}
         self.youtube: dict[str, list[dict]] = {}  # search text -> YouTube results
+        self.videos: dict[str, dict] = {}         # YouTube link -> what YouTube says about it
         self.staging = staging
+
+    def youtube_info(self, urls, log=print):
+        return {u: self.videos[u] for u in urls if u in self.videos}
 
     def search_youtube(self, queries, log=print):
         return {q: list(self.youtube.get(q, [])) for q in queries}

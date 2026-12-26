@@ -394,6 +394,7 @@ async function renderGenre(deck, view) {
       ${node.spotify_url ? "" : `<button class="btn accent" onclick="createSpotifyPlaylist(${js(key)})" title="Create a Spotify playlist with the songs of this genre and link it">+ SPOTIFY PLAYLIST</button>`}
       <button class="btn" onclick="editLink(${js(key)})">🔗 LINK</button>
       <button class="btn" onclick="splitSelected(${js(key)})" title="Move the selected songs into a new sub genre">⑂ SPLIT</button>
+      <button class="btn" onclick="addYoutube(${js(key)})" title="Add songs to this genre from YouTube links">+ YOUTUBE</button>
       <button class="btn" onclick="discoverSelected(${js(key)})" title="Find new songs that fit the selected songs">✧ DISCOVER</button>
       ${S.app?.settings.rec_enabled ? `<button class="btn" onclick="setView({type:'recommend', key:${js(key)}})" title="Suggested groups for a new sub genre">✦ RECOMMEND</button>` : ""}
       <button class="btn" onclick="showBlacklist(${js(key)})">⊘ BLACKLIST (${node.blacklist})</button>
@@ -413,6 +414,10 @@ async function renderGenre(deck, view) {
   if (missing) {
     $(".tools", deck).insertAdjacentHTML("afterbegin",
       `<button class="btn orange" onclick="retryDownloads(${js(key)})" title="Download the missing songs again, including those not found on YouTube before">↻ RETRY DOWNLOADS (${missing})</button>`);
+  }
+  if (node.not_found?.length) {
+    $(".tools", deck).insertAdjacentHTML("afterbegin",
+      `<button class="btn orange" onclick="showNotFound(${js(key)})" title="Songs of the song list that were found neither on YouTube nor on Spotify">? NOT FOUND (${node.not_found.length})</button>`);
   }
   renderTable(view, { showPlaylist: node.children.length > 0, selectable: node.has_playlist, playlistKey: key });
 }
@@ -703,6 +708,48 @@ function youtubeLink(trackId) {
     if (!res) return true;  // e.g. not a YouTube link: keep the dialog open
     if (res.job) follow(res.job);
   } }]);
+}
+
+function spotifyAfterYoutube(node) {
+  if (!S.app?.spotify?.connected) return "Connect your Spotify account in Settings to also get the tags from Spotify.";
+  return node.spotify_url
+    ? "Then each song is looked up on Spotify: one that Spotify has gets its tags from there and is added to the genre's Spotify playlist, if that playlist is yours."
+    : "Then each song is looked up on Spotify: one that Spotify has gets its tags from there.";
+}
+
+async function sendYoutubeLinks(key, links) {
+  if (!links.length) { toast("Enter at least one YouTube link", true); return true; }
+  const res = await act(() => api("POST", `/api/playlists/${encodeURIComponent(key)}/youtube`, { links }));
+  if (!res) return true;  // e.g. not a YouTube link: keep the dialog open
+  if (res.job) follow(res.job);
+}
+
+function addYoutube(key) {
+  const node = findNode(key);
+  modal("ADD SONGS FROM YOUTUBE LINKS", `
+    <div class="field"><label>YouTube links</label><textarea id="yt-links" rows="6" style="width:100%" placeholder="https://www.youtube.com/watch?v=…&#10;one link per line"></textarea></div>
+    <p class="help">Every video is downloaded into <span class="mono">${esc(key)}</span>. ${esc(spotifyAfterYoutube(node))}
+      Songs Spotify does not have stay in the genre as LOCAL songs.</p>`,
+  [{ label: "Cancel" }, { label: "Add & download", cls: "accent", action: (root) =>
+    sendYoutubeLinks(key, $("#yt-links", root).value.split(/\s+/).filter(Boolean).map((url) => ({ url }))) }]);
+}
+
+function showNotFound(key) {
+  const node = findNode(key);
+  const lines = node?.not_found || [];
+  const search = (line) => `https://www.youtube.com/results?search_query=${encodeURIComponent(line)}`;
+  modal(`NOT FOUND (${lines.length})`, `
+    <p class="help">These songs of the song list were found neither on YouTube nor on Spotify. Check the spelling,
+      or paste the link of a YouTube video to download the song from it. ${esc(spotifyAfterYoutube(node))}</p>
+    ${lines.map((line, i) => `<div class="field"><label title="${esc(line)}">${esc(line)}<br><a href="${esc(search(line))}" target="_blank">search on YouTube</a></label>
+      <input type="text" data-nf="${i}" placeholder="https://www.youtube.com/watch?v=…"></div>`).join("")}`,
+  [{ label: "Close" }, {
+    label: "Clear list", cls: "danger", action: async () => {
+      await act(() => api("DELETE", `/api/playlists/${encodeURIComponent(key)}/not-found`));
+      await refresh();
+    },
+  }, { label: "Download from links", cls: "accent", action: (root) =>
+    sendYoutubeLinks(key, [...root.querySelectorAll("[data-nf]")].filter((el) => el.value.trim()).map((el) => ({ url: el.value.trim(), line: lines[+el.dataset.nf] }))) }]);
 }
 
 document.addEventListener("click", (ev) => {

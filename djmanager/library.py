@@ -89,6 +89,8 @@ class Playlist:
     members: dict[str, str] = field(default_factory=dict)
     # spotify id -> {"title", "artists", "added_at"}
     blacklist: dict[str, dict] = field(default_factory=dict)
+    # songs of a song list (as written there) that were found nowhere
+    not_found: list[str] = field(default_factory=list)
 
 
 @dataclass

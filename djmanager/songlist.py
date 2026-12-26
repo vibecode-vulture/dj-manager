@@ -36,9 +36,12 @@ class Found:
     duration: float = 0.0
     cover: str = ""
     kind: str = "song"
+    link: str = ""  # the link the user gave, if any
 
     @property
     def url(self) -> str:
+        if self.link:
+            return self.link
         host = "music.youtube.com" if self.kind == "song" else "www.youtube.com"
         return f"https://{host}/watch?v={self.video_id}"
 
@@ -146,6 +149,8 @@ def youtube_song(found: Found, line: str) -> dict:
     without asking Spotify (it looks a song up when one of these fields is empty)."""
     artists, title = (found.artists, found.title) if found.kind == "song" and found.artists else video_names(found, line)
     cover = re.sub(r"=w\d+-h\d+", "=w544-h544", found.cover)
+    if ".webp" in cover:  # tags want a JPEG; every video has this one
+        cover = f"https://i.ytimg.com/vi/{found.video_id}/hqdefault.jpg"
     song = {name: None for name in SONG_FIELDS}
     song.update({
         "name": title, "artists": artists, "artist": artists[0], "genres": [], "disc_number": 1, "disc_count": 1,

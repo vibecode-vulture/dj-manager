@@ -675,64 +675,12 @@ class Service:
                 else:
                     job.write(f"  {line} -> nothing fitting on YouTube")
             job.check_cancelled()
-
-            on_spotify = self._spotify_for_lines(job, lines, found)
-            songs: dict[str, RemoteSong] = {}  # line -> what is downloaded for it
-            lost: list[str] = []
-            for line in lines:
-                if line in on_spotify:
-                    raw = to_spotdl_song(on_spotify[line])
-                    if line in found:  # the YouTube result is downloaded, not what spotdl would pick
-                        raw["download_url"] = found[line].url
-                    songs[line] = RemoteSong.from_dict(raw)
-                elif line in found:
-                    songs[line] = RemoteSong.from_dict(songlist.youtube_song(found[line], line))
-                else:
-                    lost.append(line)
-            unique: dict[str, RemoteSong] = {}
-            for song in songs.values():
-                unique.setdefault(song.spotify_id, song)
-            local = {s.spotify_id for line, s in songs.items() if line not in on_spotify}
-
-            matched, to_download, known, _ = self._match_songs(lib, [s for s in unique.values() if s.spotify_id not in local])
+            got = self._download_found(job, pl, lines, found)
             with lib.lock:
-                for song in (s for s in unique.values() if s.spotify_id in local):
-                    track = lib.match(None, None, song.artists, song.title, song.duration)
-                    if track is not None and lib.has_file(track):
-                        matched[song.spotify_id] = track.id
-                    else:
-                        to_download.append(song)
-            order = {s.spotify_id: i for i, s in enumerate(unique.values())}
-            to_download.sort(key=lambda s: order[s.spotify_id])
-            job.write(f"--- {len(unique) - len(to_download)} already in the collection, {len(to_download)} to download")
-            failed, unavailable, downloaded = self._download_missing(job, lib, pl, to_download, known, matched)
-
-            dropped: list[RemoteSong] = []
-            with lib.lock:
-                for song in unique.values():
-                    track = lib.tracks.get(matched.get(song.spotify_id, ""))
-                    if track is None:
-                        continue
-                    if song.spotify_id in local and track.spotify_id == song.spotify_id:
-                        if not lib.has_file(track):  # nothing to retry it with: not kept
-                            lib.remove_track(track.id)
-                            dropped.append(song)
-                            continue
-                        track.spotify_id, track.youtube_url = "", song.url
-                    pl.members.setdefault(track.id, SOURCE_LOCAL)
-                lib.reindex()
-                problems = [f"{len(failed)} download errors"] if failed else []
-                problems += [f"{len(unavailable)} not on YouTube"] if unavailable else []
-                problems += [f"{len(lost)} songs of the list not found"] if lost else []
+                problems = [f"{got['failed']} download errors"] if got["failed"] else []
+                problems += [f"{got['unavailable']} not on YouTube"] if got["unavailable"] else []
                 pl.last_error = ", ".join(problems)
                 lib.save()
-            for song in failed:
-                job.write(f"FAILED to download: {', '.join(song.artists)} - {song.title} ({song.url})")
-            for song in (s for s in to_download if s.spotify_id in unavailable and s not in dropped):
-                job.write(f"NOT ON YOUTUBE: {', '.join(song.artists)} - {song.title} ({song.url}) - "
-                          f"give a YouTube link, or download it yourself and link the file")
-            for line in lost:
-                job.write(f"NOT FOUND: {line} - neither on YouTube nor on Spotify; check the spelling")
 
             linked = ""
             if self.spotify.connected and not job.cancel_requested:
@@ -752,12 +700,174 @@ class Service:
                           "in Settings before adding a list to get one.")
             self.write_traktor(job, f"adding {key}")
             self.auto_analyze()
-            result = (f"{key}: {len(lines)} songs in the list, {downloaded} downloaded"
-                      + (f", {len(unique) - len(to_download)} already in the collection" if len(unique) > len(to_download) else "")
-                      + (f", {len(failed)} failed" if failed else "")
-                      + (f", {len(lost) + len(unavailable)} not found - see the log" if lost or unavailable else "") + linked)
+            result = (f"{key}: {len(lines)} songs in the list, {got['downloaded']} downloaded"
+                      + (f", {got['known']} already in the collection" if got["known"] else "")
+                      + (f", {got['failed']} failed" if got["failed"] else "")
+                      + (f", {got['unavailable']} not on YouTube" if got["unavailable"] else "") + linked
+                      + (f" · NOT FOUND ({len(pl.not_found)}): {'; '.join(pl.not_found)}" if pl.not_found else ""))
             return f"Stopped - {result}" if job.cancel_requested else result
         return self.jobs.submit(f"Add playlist {key} from a list", run)
+
+    def _download_found(self, job: Job, pl: Playlist, lines: list[str], found: dict[str, "songlist.Found"]) -> dict:
+        """Download the songs of lines into a genre, as local members. found: the YouTube video
+        of a line, which is what gets downloaded; Spotify gives the tags where it has the same
+        recording. Lines without a song are kept in pl.not_found. Returns counts and
+        'tracks' (line -> track id)."""
+        lib = self.require_library()
+        on_spotify = self._spotify_for_lines(job, lines, found)
+        songs: dict[str, RemoteSong] = {}  # line -> what is downloaded for it
+        lost: list[str] = []
+        for line in lines:
+            if line in on_spotify:
+                raw = to_spotdl_song(on_spotify[line])
+                if line in found:  # the YouTube result is downloaded, not what spotdl would pick
+                    raw["download_url"] = found[line].url
+                songs[line] = RemoteSong.from_dict(raw)
+            elif line in found:
+                songs[line] = RemoteSong.from_dict(songlist.youtube_song(found[line], line))
+            else:
+                lost.append(line)
+        unique: dict[str, RemoteSong] = {}
+        for song in songs.values():
+            unique.setdefault(song.spotify_id, song)
+        local = {s.spotify_id for line, s in songs.items() if line not in on_spotify}
+
+        # asked for on purpose: also songs not found on YouTube before, or removed from the genre
+        matched, to_download, known, _ = self._match_songs(
+            lib, [s for s in unique.values() if s.spotify_id not in local], retry_unavailable=True)
+        with lib.lock:
+            for song in (s for s in unique.values() if s.spotify_id in local):
+                track = lib.match(None, None, song.artists, song.title, song.duration)
+                if track is not None and lib.has_file(track):
+                    matched[song.spotify_id] = track.id
+                else:
+                    to_download.append(song)
+            for song in unique.values():
+                pl.blacklist.pop(song.spotify_id, None)
+        order = {s.spotify_id: i for i, s in enumerate(unique.values())}
+        to_download.sort(key=lambda s: order[s.spotify_id])
+        for song in to_download:  # a song already known without file: this video, not an older link
+            if song.spotify_id in known and song.raw.get("download_url"):
+                known[song.spotify_id].youtube_url = song.raw["download_url"]
+        in_collection = len(unique) - len(to_download)
+        job.write(f"--- {in_collection} already in the collection, {len(to_download)} to download")
+        failed, unavailable, downloaded = self._download_missing(job, lib, pl, to_download, known, matched)
+
+        dropped: set[str] = set()
+        tracks: dict[str, str] = {}
+        with lib.lock:
+            for line, song in songs.items():
+                track = lib.tracks.get(matched.get(song.spotify_id, ""))
+                if track is None:
+                    continue
+                if song.spotify_id in local and track.spotify_id == song.spotify_id:
+                    if not lib.has_file(track):  # nothing to retry it with: not kept
+                        lib.remove_track(track.id)
+                        dropped.add(song.spotify_id)
+                        continue
+                    track.spotify_id, track.youtube_url = "", song.url
+                pl.members.setdefault(track.id, SOURCE_LOCAL)
+                tracks[line] = track.id
+            lib.reindex()
+            missing = lost + [line for line, s in songs.items() if s.spotify_id in dropped]
+            pl.not_found = list(dict.fromkeys([*pl.not_found, *missing]))
+            lib.save()
+        for song in failed:
+            job.write(f"FAILED to download: {', '.join(song.artists)} - {song.title} ({song.url})")
+        for song in (s for s in to_download if s.spotify_id in unavailable):
+            job.write(f"NOT ON YOUTUBE: {', '.join(song.artists)} - {song.title} ({song.url}) - "
+                      f"give a YouTube link, or download it yourself and link the file")
+        for line in lost:
+            job.write(f"NOT FOUND: {line} - neither on YouTube nor on Spotify; check the spelling")
+        return {"tracks": tracks, "downloaded": downloaded, "known": in_collection, "failed": len(failed),
+                "unavailable": len(unavailable), "missing": missing}
+
+    def submit_add_youtube(self, key: str, items: list[dict]) -> Job:
+        """Add songs to a genre from YouTube links. The video is what gets downloaded; Spotify is
+        asked afterwards, and a song it has goes into the genre's own Spotify playlist.
+        items: {"url", "line"} - line: the entry of the genre's 'not found' list this link is for."""
+        lib = self.require_library()
+        pl = self._playlist(key)
+        wanted: dict[str, str] = {}  # link -> line of the not-found list ("" = none)
+        for item in items:
+            text = str(item.get("url") or "").strip()
+            if not text:
+                continue
+            link = youtube_url(text)
+            if link is None:
+                raise ServiceError(f"Not the link of a YouTube video: {text}")
+            wanted.setdefault(link, str(item.get("line") or ""))
+        if not wanted:
+            raise ServiceError("Enter at least one YouTube link, e.g. https://www.youtube.com/watch?v=...")
+
+        def run(job: Job) -> str:
+            job.write(f"--- Reading {len(wanted)} YouTube links")
+            info = self.spotdl.youtube_info(list(wanted), job.write)
+            lines: list[str] = []
+            found: dict[str, songlist.Found] = {}
+            source: dict[str, str] = {}  # line -> link
+            unreadable: list[str] = []
+            for link, given in wanted.items():
+                if not info.get(link):
+                    unreadable.append(link)
+                    job.write(f"  {link} -> could not be read (private, removed or blocked video?)")
+                    continue
+                video = songlist.Found.from_dict(info[link])
+                video.link = link
+                artists, title = (video.artists, video.title) if video.kind == "song" and video.artists \
+                    else songlist.video_names(video, given)
+                line = f"{', '.join(artists)} - {title}"
+                if line not in found:
+                    lines.append(line)
+                found[line], source[line] = video, link
+                job.write(f"  {link} -> {line}")
+            job.check_cancelled()
+            got = self._download_found(job, pl, lines, found) if lines else {"tracks": {}, "downloaded": 0, "known": 0,
+                                                                              "failed": 0, "missing": []}
+            added = [tid for tid in got["tracks"].values()]
+            with lib.lock:
+                done = {wanted[source[line]] for line in got["tracks"]}
+                # a link names its video: what failed is reported here, not kept as "not found"
+                pl.not_found = [x for x in pl.not_found if x not in done and x not in got["missing"]]
+                lib.save()
+
+            in_spotify = 0
+            if pl.spotify_url and self.spotify.connected and not job.cancel_requested:
+                try:
+                    if self._owns_link(pl):
+                        with lib.lock:
+                            present = {lib.tracks[t].spotify_id for t, src in pl.members.items()
+                                       if src == SOURCE_SPOTIFY and t in lib.tracks}
+                            new = [t for t in added if lib.tracks[t].spotify_id and lib.tracks[t].spotify_id not in present]
+                        self.spotify.add_tracks(playlist_id(pl.spotify_url), [lib.tracks[t].spotify_id for t in new])
+                        with lib.lock:
+                            for tid in added:
+                                if lib.tracks[tid].spotify_id:
+                                    pl.members[tid] = SOURCE_SPOTIFY
+                            lib.save()
+                        in_spotify = len(new)
+                        job.write(f"Added {in_spotify} songs to the Spotify playlist {pl.spotify_url}")
+                    else:
+                        job.write("The linked Spotify playlist is not yours, so the songs are only added to the genre")
+                except SpotifyAPIError as exc:
+                    job.write(f"The songs could not be added to the Spotify playlist ({exc}) - they stay in the genre as local songs")
+            problems = len(unreadable) + len(got["missing"])
+            if not added:
+                raise ServiceError("None of the links could be downloaded - see the log. Check the links, or try again later")
+            self.write_traktor(job, f"adding songs from YouTube links to {key}")
+            self.auto_analyze()
+            return (f"{key}: {len(added)} songs added from YouTube links, {got['downloaded']} downloaded"
+                    + (f", {in_spotify} added to the Spotify playlist" if in_spotify else "")
+                    + (f", {problems} links failed - see the log" if problems else ""))
+        return self.jobs.submit(f"Add YouTube links to {key}", run)
+
+    def clear_not_found(self, key: str) -> dict:
+        lib = self.require_library()
+        pl = self._playlist(key)
+        with lib.lock:
+            pl.not_found = []
+            lib.save()
+        return {"ok": True}
 
     def _spotify_for_lines(self, job: Job, lines: list[str], found: dict[str, "songlist.Found"]) -> dict[str, dict]:
         """The Spotify song of each line, where Spotify has the recording that YouTube gave."""

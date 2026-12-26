@@ -203,7 +203,21 @@ YouTube comes first, so that as many songs as possible are downloaded:
 4. A new Spotify playlist with the songs found on Spotify is created and linked to the genre.
    Without a connected account the genre simply has no Spotify playlist.
 
-Lines found nowhere are listed in the log as `NOT FOUND`; nothing is created for them.
+Lines found nowhere are named in the result of the task and kept with the genre: the
+**? NOT FOUND** button lists them. There you can paste a YouTube link next to a song to
+download it from that video, or clear the list.
+
+## Add songs from YouTube links
+
+**+ YOUTUBE** in a genre takes one or more links of YouTube videos (one per line) and adds
+those songs to the genre. As with a song list, the download comes first:
+
+1. The video is downloaded, whatever Spotify knows about it.
+2. With a connected Spotify account, the song is looked up on Spotify. If Spotify has the same
+   recording (same length), the file gets its tags and cover from there, and the song is added
+   to the genre's Spotify playlist when that playlist is your own.
+3. Songs Spotify does not have are named after the video and stay in the genre as `LOCAL`
+   songs.
 
 ## Discover new songs
 

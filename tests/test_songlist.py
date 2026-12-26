@@ -92,7 +92,7 @@ def test_genre_from_a_song_list(env):
     created = next(p for p in server.playlists.values() if p["name"].endswith("house_french"))
     assert created["items"] == [world.spotify_id, ghost.spotify_id]
     assert pl.spotify_url and pl.spotify_owner == "dj"
-    assert "1 songs of the list not found" in pl.last_error
+    assert pl.not_found == ["Typo - Nowhere"] and pl.last_error == ""
     assert any(line.startswith("NOT FOUND: Typo - Nowhere") for line in job.log)
     assert len(traktor_playlists(env[3])["house_french"]) == 3
 
@@ -106,7 +106,7 @@ def test_song_list_without_spotify_account(env):
     titles = [lib.tracks[i].title for i in pl.members]
     assert titles == ["Around the World", "Only On Youtube"]  # everything YouTube has
     assert not pl.spotify_url and all(not lib.tracks[i].spotify_id and lib.has_file(lib.tracks[i]) for i in pl.members)
-    assert "2 songs of the list not found" in pl.last_error
+    assert pl.not_found == ["Ghost - Only On Spotify", "Typo - Nowhere"]
 
 
 def test_song_list_failed_download_and_known_songs(env):
@@ -123,3 +123,49 @@ def test_song_list_failed_download_and_known_songs(env):
 def test_song_list_must_contain_songs(env):
     with pytest.raises(ServiceError, match="no songs"):
         env[0].submit_add_playlist("techno_tools", "", song_list="# nothing\n\n")
+
+
+def video(vid, title, artist, duration=200, kind="song"):
+    return f"https://www.youtube.com/watch?v={vid.ljust(11, 'x')}", yt(vid, title, artist, duration, kind)
+
+
+def test_not_found_songs_are_listed_and_can_get_a_link(env):
+    svc, fake, server, job = add_list(env)
+    pl = svc.library.playlists["house_french"]
+    assert pl.not_found == ["Typo - Nowhere"] and "NOT FOUND (1): Typo - Nowhere" in job.result
+    link, info = video("nowhere", "Nowhere", "Typo")
+    fake.videos[link] = info
+    wait(svc.submit_add_youtube("house_french", [{"url": link, "line": "Typo - Nowhere"}]))
+    assert pl.not_found == []
+    track = next(t for t in svc.library.tracks.values() if t.title == "Nowhere")
+    assert svc.library.has_file(track) and pl.members[track.id] == "local" and track.youtube_url
+
+
+def test_add_youtube_links_to_a_linked_genre(env):
+    svc, fake, server, job = add_list(env)
+    lib, pl = svc.library, svc.library.playlists["house_french"]
+    server.catalog.append(sp("funk", "Da Funk", "Daft Punk", 330))
+    funk, funk_info = video("funk", "Da Funk", "Daft Punk", 329)
+    clip, clip_info = video("clip", "Somebody - Rare Dub (Official Video)", "Some Channel", 300, kind="video")
+    gone, _ = video("gone", "x", "x")
+    fake.videos.update({funk: funk_info, clip: clip_info})
+    job = wait(svc.submit_add_youtube("house_french", [{"url": "https://youtu.be/funkxxxxxxx?t=3"}, {"url": clip}, {"url": gone}]))
+    by = {t.title: t for t in (lib.tracks[i] for i in pl.members)}
+    # on Spotify: the given video is downloaded, the song joins the genre's Spotify playlist
+    assert fake.links[by["Da Funk"].spotify_id] == funk and pl.members[by["Da Funk"].id] == "spotify"
+    created = next(p for p in server.playlists.values() if p["name"].endswith("house_french"))
+    assert created["items"][-1] == by["Da Funk"].spotify_id
+    # not on Spotify: a local song named after the video
+    dub = by["Rare Dub"]
+    assert dub.artists == ["Somebody"] and not dub.spotify_id and pl.members[dub.id] == "local" and lib.has_file(dub)
+    assert "1 links failed" in job.result and pl.not_found == ["Typo - Nowhere"]
+    wait(svc.submit_sync("house_french"))
+    assert by["Da Funk"].id in pl.members and dub.id in pl.members
+
+
+def test_add_youtube_links_needs_links(env):
+    svc = env[0]
+    with pytest.raises(ServiceError, match="Not the link"):
+        svc.submit_add_youtube("techno_acid", [{"url": "https://example.com/x"}])
+    with pytest.raises(ServiceError, match="at least one"):
+        svc.submit_add_youtube("techno_acid", [{"url": " "}])
