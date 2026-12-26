@@ -1,3 +1,3 @@
 """DJ Manager - single source of truth for a genre-based music collection."""
 
-__version__ = "0.6"
+__version__ = "0.7"
