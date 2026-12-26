@@ -237,8 +237,9 @@ def cached_preview(deezer: Deezer, deezer_id: str, folder: Path, fetch: Callable
     tmp = target.with_suffix(".part")
     tmp.write_bytes(data)
     tmp.replace(target)
-    old = sorted(folder.glob("*.mp3"), key=lambda p: p.stat().st_mtime, reverse=True)[PREVIEWS_KEPT:]
-    for path in old:
+    # Files written in the same instant have the same time: the new one is never the one removed.
+    others = sorted((p for p in folder.glob("*.mp3") if p != target), key=lambda p: p.stat().st_mtime, reverse=True)
+    for path in others[max(0, PREVIEWS_KEPT - 1):]:
         path.unlink(missing_ok=True)
     return target
 
