@@ -12,6 +12,7 @@ import json
 import os
 import queue
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from typing import Callable
@@ -64,8 +65,8 @@ def key_sort(key: str | None) -> float:
 
 
 def analysis_packages() -> list[str]:
-    """Analysis package for this platform (Essentia has no Windows build)."""
-    return ["librosa"] if paths.IS_WINDOWS else ["essentia"]
+    """Analysis package for this platform (Essentia only has Linux builds)."""
+    return ["essentia"] if sys.platform.startswith("linux") else ["librosa"]
 
 
 
@@ -315,7 +316,7 @@ class Analyzer:
 
     def engine(self) -> str | None:
         versions = self.deps.installed_versions()
-        if versions.get("essentia") and not paths.IS_WINDOWS:
+        if versions.get("essentia") and sys.platform.startswith("linux"):
             return "essentia"
         if versions.get("librosa"):
             return "librosa"

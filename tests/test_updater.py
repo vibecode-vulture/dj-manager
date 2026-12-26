@@ -49,3 +49,13 @@ def test_no_repo_configured(monkeypatch):
     monkeypatch.setattr(updater, "BUILD_UPDATE_REPO", "")
     info = updater.Updater(Settings()).check()
     assert not info.available and "No update source" in info.message
+
+
+def test_platform_downloads():
+    from djmanager.deps import runtime_target
+    from djmanager.updater import asset_suffix
+    assert asset_suffix("macapp", "arm64") == "-macos-arm64.zip" and asset_suffix("macapp", "x86_64") == "-macos-x86_64.zip"
+    assert asset_suffix("binary", "x86_64") == "-linux-x86_64"
+    assert runtime_target("darwin", "arm64") == "aarch64-apple-darwin"
+    assert runtime_target("darwin", "x86_64") == "x86_64-apple-darwin"
+    assert runtime_target("linux", "x86_64") == "x86_64-unknown-linux-gnu" and runtime_target("win32", "AMD64") == "x86_64-pc-windows-msvc"

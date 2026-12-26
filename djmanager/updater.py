@@ -4,11 +4,12 @@ Release assets (built by .github/workflows/release.yml):
   DJManager-<version>-setup.exe      Windows installer  (install mode 'installed')
   DJManager-<version>-portable.exe   Windows portable   (install mode 'portable')
   dj-manager-<version>-linux-x86_64  Linux binary       (install mode 'binary')
+  DJManager-<version>-macos-<arch>.zip  macOS app (arm64 / x86_64), zipped  (install mode 'macapp')
   SHA256SUMS.txt                     checksums of all assets
 
 Installed: the new installer runs silently over the existing installation (same AppId)
 and starts DJ Manager again. Portable / Linux: the executable is swapped in place and
-restarted. Running from source: updates come from git.
+restarted. macOS: the app bundle is swapped in place and opened again. Running from source: updates come from git.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -40,7 +42,13 @@ ASSET_SUFFIX = {
     "installed": "-setup.exe",
     "portable": "-portable.exe",
     "binary": "-linux-x86_64",
+    "macapp": "-macos-{arch}.zip",
 }
+
+
+def asset_suffix(mode: str, machine: str | None = None) -> str:
+    arch = "arm64" if (machine or platform.machine()).lower() in ("arm64", "aarch64") else "x86_64"
+    return ASSET_SUFFIX[mode].format(arch=arch)
 
 
 class UpdateError(RuntimeError):
@@ -104,7 +112,7 @@ class Updater:
         info.url = release.get("html_url") or ""
         info.available = latest > Version(__version__)
         if info.available and mode in ASSET_SUFFIX:
-            asset = next((a for a in release.get("assets", []) if a["name"].endswith(ASSET_SUFFIX[mode])), None)
+            asset = next((a for a in release.get("assets", []) if a["name"].endswith(asset_suffix(mode))), None)
             if asset:
                 info.asset_name, info.asset_url = asset["name"], asset["browser_download_url"]
                 self._sums_url = next((a["browser_download_url"] for a in release.get("assets", [])
@@ -167,10 +175,42 @@ class Updater:
             file.chmod(0o755)
             os.replace(file, exe)  # the running inode stays valid on Linux
             self._restart(exe)
+        elif mode == "macapp":
+            app = self._swap_app(file, log)
+            subprocess.Popen(["open", "-n", str(app), "--args", "--wait-pid", str(os.getpid())],
+                             close_fds=True, start_new_session=True, env=child_env())
         else:
             raise UpdateError("Self-update is only available for packaged builds")
         self._exit_soon()
         return f"Updating to {info.latest} - DJ Manager restarts"
+
+    @staticmethod
+    def _swap_app(archive: Path, log) -> Path:
+        """Replace the running .app with the one in the downloaded zip; returns the app."""
+        app = paths.app_bundle()
+        if app is None:
+            raise UpdateError("DJ Manager does not run from an app bundle")
+        if not os.access(app.parent, os.W_OK):
+            raise UpdateError(f"No permission to replace {app} - download the new version from the release page")
+        unpacked = archive.parent / "unpacked"
+        # ditto keeps the signature, symlinks and permissions of the bundle intact (unlike zipfile)
+        subprocess.run(["ditto", "-x", "-k", str(archive), str(unpacked)], check=True)
+        new = next((p for p in unpacked.iterdir() if p.suffix == ".app"), None)
+        if new is None:
+            raise UpdateError("The download contains no app")
+        old = app.with_name(app.name + ".old")
+        staged = app.with_name(app.name + ".new")
+        for leftover in (old, staged):
+            shutil.rmtree(leftover, ignore_errors=True)
+        shutil.move(str(new), str(staged))  # onto the app's disk first, so the swap is two renames
+        os.replace(app, old)
+        try:
+            os.replace(staged, app)
+        except OSError:
+            os.replace(old, app)  # put the running version back
+            raise
+        log(f"Replaced {app.name}")
+        return app
 
     @staticmethod
     def _restart(exe: Path) -> None:
@@ -197,7 +237,10 @@ class Updater:
 
 
 def cleanup_after_update() -> None:
-    """Remove the previous exe left behind by a portable update."""
+    """Remove the previous exe / app left behind by an update."""
+    app = paths.app_bundle()
+    if app is not None:
+        shutil.rmtree(app.with_name(app.name + ".old"), ignore_errors=True)
     if paths.install_mode() == "portable":
         old = paths.executable().with_suffix(".old.exe")
         for _ in range(10):

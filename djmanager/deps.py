@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -66,7 +67,7 @@ def child_env(**extra: str) -> dict[str, str]:
     """
     env = {**os.environ, "PYTHONUTF8": "1", **extra}
     if getattr(sys, "frozen", False):
-        for var in ("LD_LIBRARY_PATH", "LD_PRELOAD"):
+        for var in ("LD_LIBRARY_PATH", "LD_PRELOAD", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH"):
             orig = env.pop(var + "_ORIG", None)
             if orig is not None:
                 env[var] = orig
@@ -81,6 +82,16 @@ def _no_window() -> dict:
     if paths.IS_WINDOWS:
         return {"creationflags": subprocess.CREATE_NO_WINDOW}  # type: ignore[attr-defined]
     return {}
+
+
+def runtime_target(system: str | None = None, machine: str | None = None) -> str:
+    """Which standalone CPython build fits this computer."""
+    system, machine = system or sys.platform, (machine or platform.machine()).lower()
+    if system.startswith("win"):
+        return "x86_64-pc-windows-msvc"
+    if system == "darwin":
+        return "aarch64-apple-darwin" if machine in ("arm64", "aarch64") else "x86_64-apple-darwin"
+    return "x86_64-unknown-linux-gnu"
 
 
 class DependencyManager:
@@ -165,7 +176,7 @@ class DependencyManager:
         exe = runtime / ("python.exe" if paths.IS_WINDOWS else "bin/python3")
         if exe.exists():
             return str(exe)
-        url = PYTHON_RUNTIME_URL.format(target="x86_64-pc-windows-msvc" if paths.IS_WINDOWS else "x86_64-unknown-linux-gnu")
+        url = PYTHON_RUNTIME_URL.format(target=runtime_target())
         archive = self.base / "python-runtime.tar.gz"
         log(f"Downloading Python runtime {PYTHON_RUNTIME_VERSION} ...")
         download(url, archive, timeout=600)

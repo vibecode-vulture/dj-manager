@@ -5,6 +5,8 @@
 Windows: dist/DJManager-<v>-portable.exe (single file) and, with Inno Setup installed,
          dist/DJManager-<v>-setup.exe (built from the one-folder build in build/onedir).
 Linux:   dist/dj-manager-<v>-linux-x86_64 (single file).
+macOS:   dist/DJManager-<v>-macos-<arm64|x86_64>.zip with "DJ Manager.app" (for the
+         processor of the machine that builds it; signed ad hoc, not notarised).
 
 --repo is baked into the build as the default GitHub repository for self-updates.
 """
@@ -13,6 +15,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -23,6 +27,8 @@ PKG = ROOT / "packaging"
 DIST = ROOT / "dist"
 BUILD = ROOT / "build"
 IS_WINDOWS = sys.platform.startswith("win")
+IS_MAC = sys.platform == "darwin"
+MAC_APP = "DJ Manager"
 
 sys.path.insert(0, str(ROOT))
 from djmanager import __version__  # noqa: E402
@@ -34,7 +40,7 @@ def write_build_info(repo: str) -> Path:
     return path
 
 
-def pyinstaller(name: str, onefile: bool, workdir: Path, distdir: Path) -> None:
+def pyinstaller(name: str, onefile: bool, workdir: Path, distdir: Path, icon: Path | None = None) -> None:
     sep = ";" if IS_WINDOWS else ":"
     args = [
         sys.executable, "-m", "PyInstaller", str(PKG / "launcher.py"),
@@ -50,6 +56,10 @@ def pyinstaller(name: str, onefile: bool, workdir: Path, distdir: Path) -> None:
     ]
     if IS_WINDOWS:
         args += ["--windowed", "--icon", str(PKG / "windows" / "icon.ico"), "--collect-all", "webview"]
+    elif IS_MAC:
+        # --windowed makes the .app bundle; pywebview shows the UI with the system's WebKit
+        args += ["--windowed", "--collect-all", "webview", "--osx-bundle-identifier", "io.github.djmanager"]
+        args += ["--icon", str(icon)] if icon else []
     else:
         # pywebview needs system GTK/Qt bindings on Linux; the binary opens the browser.
         args += ["--exclude-module", "webview"]
@@ -61,6 +71,44 @@ def publish(src: Path, dst: Path) -> None:
     # ("Text file busy"); the running process keeps its own copy of the old file.
     dst.unlink(missing_ok=True)
     shutil.copy2(src, dst)
+
+
+def mac_icon(workdir: Path) -> Path:
+    """icon.png as .icns, made with the tools every Mac has."""
+    iconset = workdir / "icon.iconset"
+    shutil.rmtree(iconset, ignore_errors=True)
+    iconset.mkdir(parents=True)
+    for size in (16, 32, 128, 256, 512):
+        for scale in (1, 2):
+            name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+            subprocess.run(["sips", "-z", str(size * scale), str(size * scale), str(PKG / "icon.png"),
+                            "--out", str(iconset / name)], check=True, stdout=subprocess.DEVNULL)
+    icns = workdir / "icon.icns"
+    subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(icns)], check=True)
+    return icns
+
+
+def build_mac() -> Path:
+    work, out = BUILD / "macapp", BUILD / "macapp-dist"
+    work.mkdir(parents=True, exist_ok=True)
+    pyinstaller(MAC_APP, False, work, out, icon=mac_icon(work))
+    app = out / f"{MAC_APP}.app"
+    plist_file = app / "Contents" / "Info.plist"
+    with open(plist_file, "rb") as handle:
+        plist = plistlib.load(handle)
+    plist.update({"CFBundleShortVersionString": __version__, "CFBundleVersion": __version__,
+                  "CFBundleDisplayName": MAC_APP, "NSHighResolutionCapable": True,
+                  "LSMinimumSystemVersion": "11.0"})
+    with open(plist_file, "wb") as handle:
+        plistlib.dump(plist, handle)
+    # Info.plist is part of the signature: sign again (ad hoc; Apple Silicon runs nothing unsigned)
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)
+    arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
+    archive = DIST / f"DJManager-{__version__}-macos-{arch}.zip"
+    archive.unlink(missing_ok=True)
+    # ditto keeps symlinks, permissions and the signature (a plain zip breaks the bundle)
+    subprocess.run(["ditto", "-c", "-k", "--keepParent", str(app), str(archive)], check=True)
+    return archive
 
 
 def find_iscc() -> str | None:
@@ -96,6 +144,8 @@ def main() -> None:
                 subprocess.run([iscc, f"/DAppVersion={__version__}", f"/DSourceDir={BUILD / 'onedir-dist' / 'DJManager'}",
                                 f"/DOutputDir={DIST}", str(PKG / "windows" / "installer.iss")], check=True)
                 print(f"-> {DIST / f'DJManager-{__version__}-setup.exe'}")
+        elif IS_MAC:
+            print(f"-> {build_mac()}")
         else:
             pyinstaller("dj-manager", True, BUILD / "onefile", BUILD / "onefile-dist")
             binary = DIST / f"dj-manager-{__version__}-linux-x86_64"

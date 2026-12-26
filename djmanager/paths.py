@@ -8,6 +8,7 @@ from pathlib import Path
 
 APP_NAME = "DJManager"
 IS_WINDOWS = sys.platform.startswith("win")
+IS_MAC = sys.platform == "darwin"
 
 
 INSTALLED_MARKER = "installed.marker"  # written next to the exe by the Windows installer
@@ -19,12 +20,23 @@ def executable() -> Path:
 
 
 def install_mode() -> str:
-    """'source', 'installed' (Windows installer), 'portable' (Windows exe) or 'binary' (Linux)."""
+    """'source', 'installed' (Windows installer), 'portable' (Windows exe), 'macapp' (macOS
+    app bundle) or 'binary' (Linux)."""
     if not getattr(sys, "frozen", False):
         return "source"
     if IS_WINDOWS:
         return "installed" if (executable().parent / INSTALLED_MARKER).exists() else "portable"
+    if IS_MAC:
+        return "macapp" if app_bundle() else "binary"
     return "binary"
+
+
+def app_bundle() -> Path | None:
+    """The .app the program runs from (macOS): <name>.app/Contents/MacOS/<executable>."""
+    exe = executable()
+    if IS_MAC and len(exe.parents) > 2 and exe.parents[2].suffix == ".app" and exe.parent.name == "MacOS":
+        return exe.parents[2]
+    return None
 
 
 def _override() -> Path | None:
@@ -43,6 +55,8 @@ def config_dir() -> Path:
         path = base / "config"
     elif IS_WINDOWS:
         path = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / APP_NAME
+    elif IS_MAC:
+        path = Path.home() / "Library" / "Application Support" / APP_NAME / "config"
     else:
         path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "dj-manager"
     path.mkdir(parents=True, exist_ok=True)
@@ -55,6 +69,8 @@ def data_dir() -> Path:
         path = base / "data"
     elif IS_WINDOWS:
         path = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / APP_NAME
+    elif IS_MAC:
+        path = Path.home() / "Library" / "Application Support" / APP_NAME
     else:
         path = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "dj-manager"
     path.mkdir(parents=True, exist_ok=True)

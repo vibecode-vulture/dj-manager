@@ -17,6 +17,8 @@ Download the file for your system from the latest GitHub release:
 | `DJManager-<version>-setup.exe` | Windows 10/11 (x64) | **Recommended.** Installs per user (no admin rights), adds Start menu entries, updates itself |
 | `DJManager-<version>-portable.exe` | Windows 10/11 (x64) | Single file, no installation. Keeps its data in `DJManager-data\` next to the exe |
 | `dj-manager-<version>-linux-x86_64` | Linux x86_64 (glibc 2.35+, e.g. Ubuntu 22.04+) | Single file. `chmod +x` it and run; the UI opens in your browser |
+| `DJManager-<version>-macos-arm64.zip` | macOS 11+ on Apple Silicon (M1 and later) | Unzip and move **DJ Manager.app** to Applications. See the note on the first start below |
+| `DJManager-<version>-macos-x86_64.zip` | macOS 11+ on Intel | Same. The optional AI style analysis is not available on Intel Macs |
 
 Nothing else needs to be installed. The first time you install spotdl from the
 Dependencies page, the packaged app downloads its own Python runtime (about 30 MB) and
@@ -25,9 +27,16 @@ creates spotdl's environment from it.
 The Windows app shows its UI in a native window. That needs the Microsoft Edge WebView2
 runtime, which Windows 10/11 normally include. Without it, the app falls back to the browser.
 
+**macOS, first start:** the app is not signed with an Apple developer certificate, so macOS
+refuses a plain double-click. Move the app to Applications, then right-click it → **Open** →
+**Open**. On macOS 15 and later: double-click once, then allow it under System Settings →
+Privacy & Security → **Open Anyway**. This is needed once. The app updates itself afterwards,
+which only works from a folder you may write to, such as Applications. Its data is kept in
+`~/Library/Application Support/DJManager`.
+
 ### Run from source
 
-Requires Python 3.10+ (Windows or Linux).
+Requires Python 3.10+ (Windows, Linux or macOS).
 
 ```bash
 python -m venv .venv
@@ -42,7 +51,7 @@ your distribution). Without one, DJ Manager opens the browser instead.
 First start:
 1. **Dependencies** → *Install spotdl + yt-dlp*, then *Download ffmpeg via spotdl*.
 2. **Settings** → select the main music folder. Existing folders are imported as genres.
-   The Traktor `collection.nml` is auto-detected (Windows `Documents/Native Instruments/Traktor x.y.z`,
+   The Traktor `collection.nml` is auto-detected (Windows and macOS `Documents/Native Instruments/Traktor x.y.z`,
    Linux: Wine prefixes `~/.wine`, `~/.local/share/wineprefixes/*`, `~/Games/*`) or can be selected.
 3. Optional, needed for splitting genres and for your private playlists: connect your Spotify
    account (see below). Public playlists work without any login.

@@ -44,7 +44,7 @@ def find_collections(wine_prefix: str = "") -> list[str]:
     """Candidate collection.nml files, newest Traktor version first."""
     patterns = []
     home = Path.home()
-    if paths.IS_WINDOWS:
+    if paths.IS_WINDOWS or paths.IS_MAC:
         docs = [home / "Documents", Path(os.environ.get("USERPROFILE", home)) / "Documents"]
         for d in docs:
             patterns.append(str(d / "Native Instruments" / "Traktor*" / "collection.nml"))
@@ -76,6 +76,9 @@ def traktor_running() -> bool:
             out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Traktor.exe"], capture_output=True, text=True,
                                  creationflags=subprocess.CREATE_NO_WINDOW)  # type: ignore[attr-defined]
             return "traktor.exe" in out.stdout.lower()
+        if paths.IS_MAC:  # .../Traktor Pro 3/Traktor.app/Contents/MacOS/Traktor
+            out = subprocess.run(["pgrep", "-if", r"traktor[^/]*\.app/contents/macos/"], capture_output=True, text=True)
+            return bool(out.stdout.strip())
         for cmdline in glob.glob("/proc/[0-9]*/cmdline"):
             try:
                 if b"traktor.exe" in Path(cmdline).read_bytes().lower():
@@ -100,12 +103,13 @@ class TraktorLocation:
 
 
 class PathMapper:
-    """Maps native file paths to Traktor locations (Windows or Wine)."""
+    """Maps native file paths to Traktor locations (Windows, macOS or Wine)."""
 
-    def __init__(self, mode: str = "auto", wine_prefix: Path | None = None) -> None:
+    def __init__(self, mode: str = "auto", wine_prefix: Path | None = None, volumes: Path = Path("/Volumes")) -> None:
         if mode == "auto":
-            mode = "native" if paths.IS_WINDOWS else "wine"
+            mode = "native" if paths.IS_WINDOWS else "mac" if paths.IS_MAC else "wine"
         self.mode = mode
+        self.volumes = volumes  # macOS: every drive is a folder in here
         self.drives: list[tuple[str, Path]] = []
         if mode == "wine":
             prefix = wine_prefix or Path.home() / ".wine"
@@ -137,7 +141,34 @@ class PathMapper:
             return PureWindowsPath(drive + "\\", *rel.parts)
         raise TraktorError(f"{path} is not reachable from the Wine prefix")
 
+    def _boot_volume(self) -> str:
+        """Name of the startup disk: its entry in /Volumes points to /."""
+        try:
+            for entry in sorted(self.volumes.iterdir()):
+                if entry.is_symlink() and os.path.realpath(entry) == "/":
+                    return entry.name
+        except OSError:
+            pass
+        return "Macintosh HD"
+
+    def _mac_location(self, path: Path) -> TraktorLocation:
+        # macOS: VOLUME="Macintosh HD" DIR="/:Users/:me/:Music/:", other drives by their name
+        resolved = Path(os.path.abspath(path))
+        try:
+            rel = resolved.relative_to(self.volumes)
+            if len(rel.parts) < 2:
+                raise ValueError
+            volume, parts = rel.parts[0], rel.parts[1:]
+            if os.path.realpath(self.volumes / volume) == "/":  # the startup disk by its /Volumes name
+                volume = self._boot_volume()
+        except ValueError:
+            volume, parts = self._boot_volume(), resolved.parts[1:]
+        directory = "/:" + "".join(f"{p}/:" for p in parts[:-1])
+        return TraktorLocation(volume=volume, dir=directory, file=parts[-1])
+
     def location(self, path: Path) -> TraktorLocation:
+        if self.mode == "mac":
+            return self._mac_location(path)
         win = self.windows_path(path)
         volume = win.drive
         folders = win.parts[1:-1]

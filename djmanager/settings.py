@@ -15,7 +15,7 @@ class Settings:
     music_folder: str = ""
     # Path to Traktor's collection.nml. Empty = auto-detect.
     traktor_nml: str = ""
-    # "auto" (native on Windows, Wine on Linux), "native" or "wine"
+    # "auto" (native on Windows and macOS, Wine on Linux), "native", "mac" or "wine"
     traktor_path_mode: str = "auto"
     # Wine prefix used to translate Linux paths; empty = derive from NML path or ~/.wine
     wine_prefix: str = ""

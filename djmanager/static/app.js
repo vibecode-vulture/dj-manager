@@ -825,7 +825,7 @@ function renderSettings(view) {
     <h2>TRAKTOR</h2>
     ${field("collection.nml", `<div class="row">${text("traktor_nml", S.app.nml_path ? "auto: " + S.app.nml_path : "auto-detect")}<button class="btn" onclick="pickNml()">BROWSE</button></div>`,
       "Leave empty to auto-detect (Documents/Native Instruments/Traktor x.y.z).")}
-    ${field("Path mode", select("traktor_path_mode", [["auto", "Auto (Windows native / Linux Wine)"], ["native", "Windows native"], ["wine", "Wine (Linux)"]]))}
+    ${field("Path mode", select("traktor_path_mode", [["auto", "Auto (Windows / macOS native, Linux Wine)"], ["native", "Windows native"], ["mac", "macOS native"], ["wine", "Wine (Linux)"]]))}
     ${field("Wine prefix", text("wine_prefix", "derived from the collection path or ~/.wine"))}
     ${field("Traktor folder", text("traktor_root_folder"), "Playlist folder owned by DJ Manager. Your other Traktor playlists are never edited.")}
 

@@ -59,9 +59,41 @@ jobs:
           name: linux
           path: dist/*
 
+  macos:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14        # Apple Silicon (arm64)
+          - runner: macos-15-intel  # Intel (x86_64)
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ".[window,build]"
+      - run: python packaging/build.py --repo "${{ github.repository }}"
+      - name: The built app starts
+        run: |
+          export DJMANAGER_HOME="$RUNNER_TEMP/djm-home"
+          app="build/macapp-dist/DJ Manager.app/Contents/MacOS/DJ Manager"
+          "$app" --version
+          "$app" --no-open --port 8799 &
+          pid=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8799/api/state > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8799/api/state | head -c 300
+          kill $pid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.runner }}
+          path: dist/*
+
   publish:
-    needs: [windows, linux]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, macos]
+    # A failed macOS build does not hold back the Windows and Linux files.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

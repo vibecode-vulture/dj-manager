@@ -1,3 +1,4 @@
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from djmanager.library import Library
@@ -150,3 +151,17 @@ def test_existing_entries_without_cover_are_repaired_once(env):
     wait(svc.submit_write_traktor())
     assert entries()[1][with_cover].get("MODIFIED_DATE") == "2099/1/1"  # repaired only once
     assert Library.load(music).covers_repaired
+
+
+def test_mac_locations(tmp_path):
+    volumes = tmp_path / "Volumes"
+    (volumes / "DJ SSD").mkdir(parents=True)
+    (volumes / "System Disk").symlink_to("/")
+    mapper = PathMapper("mac", volumes=volumes)
+    loc = mapper.location(Path("/Users/me/Music/techno/Surgeon - Klonk.mp3"))
+    assert (loc.volume, loc.dir, loc.file) == ("System Disk", "/:Users/:me/:Music/:techno/:", "Surgeon - Klonk.mp3")
+    ext = mapper.location(volumes / "DJ SSD" / "Music" / "a.mp3")
+    assert (ext.volume, ext.dir, ext.file) == ("DJ SSD", "/:Music/:", "a.mp3")
+    same = mapper.location(volumes / "System Disk" / "Users" / "a.mp3")
+    assert (same.volume, same.dir) == ("System Disk", "/:Users/:")
+    assert PathMapper("mac", volumes=tmp_path / "none").location(Path("/a.mp3")).volume == "Macintosh HD"
