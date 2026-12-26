@@ -848,7 +848,7 @@ function renderSettings(view) {
     ${field("YouTube cookie file", text("cookie_file", "optional, cookies.txt for YouTube Music Premium quality"))}
 
     <h2>UPDATES</h2>
-    ${field("Version", `<span class="mono">${esc(S.app.version)}</span> · <span class="help">${esc({source: "running from source", installed: "installed (Windows installer)", portable: "portable exe", binary: "Linux binary"}[S.app.install_mode] || S.app.install_mode)}</span>`)}
+    ${field("Version", `<span class="mono">${esc(S.app.version)}</span> · <span class="help">${esc({source: "running from source", installed: "installed (Windows installer)", portable: "portable exe", binary: "Linux binary", macapp: "macOS app"}[S.app.install_mode] || S.app.install_mode)}</span>`)}
     ${field("Release source", text("update_repo", "owner/repo on GitHub (empty = repository the build came from)"))}
     ${field("On start", check("check_app_updates", "Check for new DJ Manager versions when it starts"))}
     ${field("", `<div class="row"><button class="btn" id="check-update">CHECK FOR UPDATES</button><span class="help" id="update-result"></span></div>`)}
