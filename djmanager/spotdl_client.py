@@ -52,6 +52,41 @@ with open(cfg["out"], "w", encoding="utf-8") as handle:
     json.dump([song.json for song in songs], handle, ensure_ascii=False)
 print(f"Found {len(songs)} songs", flush=True)
 """
+SEARCH_SCRIPT = r"""
+import json, sys
+cfg = json.loads(sys.argv[1])
+try:
+    from ytmusicapi import YTMusic
+except Exception as exc:
+    print("DJM_UNSUPPORTED: " + repr(exc), flush=True)
+    sys.exit(3)
+yt = YTMusic()
+queries = json.load(open(cfg["queries"], encoding="utf-8"))
+out = {}
+for i, query in enumerate(queries):
+    found = []
+    for kind, flt in (("song", "songs"), ("video", "videos")):
+        try:
+            hits = yt.search(query, filter=flt, limit=8)[:8]
+        except Exception as exc:
+            print(f"Search failed for {query!r} ({flt}): {exc}", flush=True)
+            continue
+        for h in hits:
+            if not h.get("videoId"):
+                continue
+            thumbs = h.get("thumbnails") or []
+            found.append({
+                "video_id": h["videoId"], "title": h.get("title") or "", "kind": kind,
+                "artists": [a.get("name") for a in h.get("artists") or [] if a.get("name")],
+                "album": (h.get("album") or {}).get("name") or "",
+                "duration": h.get("duration_seconds") or 0,
+                "cover": thumbs[-1].get("url", "") if thumbs else "",
+            })
+    out[query] = found
+    print(f"DJM_SEARCHED {i + 1}/{len(queries)}", flush=True)
+    with open(cfg["out"], "w", encoding="utf-8") as handle:
+        json.dump(out, handle, ensure_ascii=False)
+"""
 PROGRESS = re.compile(r"(\d+)/(\d+) complete")
 
 
@@ -168,6 +203,38 @@ class SpotdlClient:
         if code != 0:
             raise SpotdlError(f"Fetching the playlist failed (exit {code}): " + " | ".join(lines[-5:]))
         return True
+
+    def search_youtube(self, queries: list[str], log=print) -> dict[str, list[dict]]:
+        """YouTube Music results per search text (catalogue songs first, then videos)."""
+        if not queries:
+            return {}
+        self._require()
+        base = paths.work_dir() / f"search-{uuid.uuid4().hex[:8]}"
+        asked, out = base.with_suffix(".in.json"), base.with_suffix(".out.json")
+        asked.parent.mkdir(parents=True, exist_ok=True)
+        asked.write_text(json.dumps(queries, ensure_ascii=False), encoding="utf-8")
+        job = current_job.get()
+
+        def progress(line: str) -> None:
+            if line.startswith("DJM_SEARCHED ") and job is not None:
+                done, total = line.split()[1].split("/")
+                job.progress = int(done) / max(1, int(total))
+
+        def quiet(line: str) -> None:
+            if not line.startswith("DJM_SEARCHED "):
+                log(line)
+
+        try:
+            cfg = {"queries": str(asked), "out": str(out)}
+            code, lines = self._stream([str(self.deps.python), "-c", SEARCH_SCRIPT, json.dumps(cfg)], quiet, progress)
+            if code != 0:
+                raise SpotdlError(f"Searching YouTube failed (exit {code}): " + " | ".join(lines[-5:]))
+            return json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
+        finally:
+            asked.unlink(missing_ok=True)
+            out.unlink(missing_ok=True)
+            if job is not None:
+                job.progress = None
 
     def download(self, songs: list[RemoteSong], log=print) -> dict[str, Path]:
         """Download songs into a fresh staging folder. Returns spotify id -> file."""

@@ -564,19 +564,34 @@ function folderPreview(key) {
   return folder.join("/");
 }
 
+function songLines(text) {
+  return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+}
+
 function addPlaylist(prefix = "") {
+  let songs = null;  // text of the chosen song list
   const root = modal("ADD PLAYLIST", `
     <div class="field"><label>Name / genre</label><input type="text" id="pl-name" value="${esc(prefix ? prefix + "_" : "")}" placeholder="techno_hard-techno"></div>
     <div class="field"><label>Spotify link</label><input type="text" id="pl-url" placeholder="https://open.spotify.com/playlist/… (optional)"></div>
     <div class="field"><label></label><label><input type="checkbox" id="pl-create"> Create a new empty Spotify playlist instead
       ${S.app?.spotify?.connected ? "" : `<span class="help">(connect your Spotify account in Settings first)</span>`}</label></div>
+    <div class="field"><label>Song list</label><div><input type="file" id="pl-file" accept=".txt,text/plain">
+      <button class="btn" id="pl-file-clear" style="display:none">✕</button>
+      <div class="help">Optional: a text file with one song per line, e.g. <span class="mono">Artist - Title</span>. The songs are searched on
+      YouTube and downloaded. ${S.app?.spotify?.connected
+        ? "Those that are on Spotify too go into a new Spotify playlist that is linked to the genre."
+        : "Connect your Spotify account in Settings first to also get a linked Spotify playlist with them."}</div></div></div>
     <div class="preview" id="pl-preview"></div>
     <p class="help">Use <b>_</b> for genre layers and <b>-</b> for spaces. Example: <span class="mono">house_deep-house</span>
       creates <span class="mono">house/deep-house/</span> and the Traktor playlists <span class="mono">house</span> and <span class="mono">house_deep-house</span>.</p>`,
   [{ label: "Cancel" }, {
     label: "Add & download", cls: "accent", action: async (r) => {
       const create = $("#pl-create", r).checked;
-      const res = await runJob(api("POST", "/api/playlists", { name: $("#pl-name", r).value, url: create ? "" : $("#pl-url", r).value, create_on_spotify: create }));
+      const body = songs === null
+        ? { name: $("#pl-name", r).value, url: create ? "" : $("#pl-url", r).value, create_on_spotify: create }
+        : { name: $("#pl-name", r).value, songs };
+      if (songs !== null && !songLines(songs).length) { toast("The file contains no songs - write one song per line", true); return true; }
+      const res = await runJob(api("POST", "/api/playlists", body));
       return res ? undefined : true;
     },
   }]);
@@ -586,9 +601,19 @@ function addPlaylist(prefix = "") {
     $("#pl-preview", root).innerHTML = key
       ? `key <b>${esc(key)}</b><br>folder <b>${esc(folderPreview(key))}/</b><br>traktor ${lineage.map((l) => `<b>${esc(l)}</b>`).join(" › ")}${findNode(key)?.has_playlist ? "<br><span style='color:var(--red)'>already exists</span>" : ""}`
       : "enter a name";
+    if (key && songs !== null) $("#pl-preview", root).innerHTML += `<br>songs <b>${songLines(songs).length}</b> in the list`;
+    $("#pl-url", root).disabled = songs !== null || $("#pl-create", root).checked;
+    $("#pl-create", root).disabled = songs !== null;
+    $("#pl-file-clear", root).style.display = songs === null ? "none" : "";
   };
   $("#pl-name", root).addEventListener("input", upd);
-  $("#pl-create", root).addEventListener("change", (ev) => { $("#pl-url", root).disabled = ev.target.checked; upd(); });
+  $("#pl-create", root).addEventListener("change", upd);
+  $("#pl-file", root).addEventListener("change", async (ev) => {
+    const file = ev.target.files[0];
+    songs = file ? await file.text() : null;
+    upd();
+  });
+  $("#pl-file-clear", root).addEventListener("click", () => { $("#pl-file", root).value = ""; songs = null; upd(); });
   upd();
 }
 

@@ -279,8 +279,10 @@ def create_app(service: Service | None = None) -> FastAPI:
     # ------------------------------------------------------------------ mutations
     @app.post("/api/playlists")
     def add_playlist(data: dict = Body(...)):
+        songs = data.get("songs")
         return job_ref(svc.submit_add_playlist(data.get("name", ""), data.get("url", ""),
-                                               bool(data.get("create_on_spotify"))))
+                                               bool(data.get("create_on_spotify")),
+                                               song_list=songs if isinstance(songs, str) else None))
 
     @app.post("/api/playlists/{key}/split")
     def split(key: str, data: dict = Body(...)):

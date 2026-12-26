@@ -170,6 +170,32 @@ back (restarts the song, a second press goes to the previous one), skip, shuffle
 work too. Songs without a file are skipped. Formats the window cannot play (e.g. AIFF in
 some browsers) are skipped with a message.
 
+## A genre from a song list
+
+*Add playlist* also takes a text file with one song per line, artist and title in any order:
+
+```
+Phuture - Acid Tracks
+Around the World Daft Punk
+# lines starting with # are ignored
+```
+
+YouTube comes first, so that as many songs as possible are downloaded:
+
+1. Every line is searched on YouTube Music. The result has to fit the line: a remix, live or
+   cover version is only taken when the line asks for it, and the plain version wins over an
+   edit. The log shows which video was chosen for every line.
+2. With a connected Spotify account, every line is then looked up on Spotify. A Spotify song
+   only counts when it is the same recording as the YouTube result (same length). It gives the
+   file its tags and cover art.
+3. The YouTube result is downloaded. Songs Spotify does not have are downloaded all the same,
+   tagged from YouTube, and stay in the genre as `LOCAL` songs. A song that only Spotify has is
+   searched the usual way.
+4. A new Spotify playlist with the songs found on Spotify is created and linked to the genre.
+   Without a connected account the genre simply has no Spotify playlist.
+
+Lines found nowhere are listed in the log as `NOT FOUND`; nothing is created for them.
+
 ## Discover new songs
 
 Select songs in a genre and press **✧ DISCOVER** to find new songs that fit them. DJ Manager

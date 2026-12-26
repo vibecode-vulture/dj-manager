@@ -30,7 +30,11 @@ class FakeSpotdl:
         self.attempts: dict[str, int] = {}
         self.links: dict[str, str | None] = {}  # spotify id -> YouTube link it was downloaded from
         self.last_unavailable: dict[str, str] = {}
+        self.youtube: dict[str, list[dict]] = {}  # search text -> YouTube results
         self.staging = staging
+
+    def search_youtube(self, queries, log=print):
+        return {q: list(self.youtube.get(q, [])) for q in queries}
 
     def fetch_playlist(self, url, log=print):
         return list(self.playlists[url])
@@ -127,6 +131,9 @@ class FakeSpotifyServer:
             assert int(parse_qs(u.query)["limit"][0]) <= 10  # Development Mode limit
             if q.startswith("isrc:"):
                 hits = [t for t in self.catalog if t.get("external_ids", {}).get("isrc") == q[5:]]
+            elif ":" not in q:  # plain text: every word of the song has to be asked for
+                asked = set(q.lower().split())
+                hits = [t for t in self.catalog if set(t["name"].lower().split()) <= asked]
             else:
                 words = dict(_re.findall(r'(\w+):"([^"]*)"', q))
                 hits = [t for t in self.catalog if words.get("track", "").lower() in t["name"].lower()
