@@ -230,3 +230,11 @@ def no_real_trash(monkeypatch):
         raise AssertionError(f"test tried to use the real trash for {path}")
     monkeypatch.setattr("djmanager.dedupe.move_to_trash", refuse)
     monkeypatch.setattr("djmanager.util.move_to_trash", refuse)
+
+
+def pytest_runtest_logreport(report):
+    """On GitHub Actions a failed test is also shown as an annotation of the run."""
+    import os
+    if report.failed and os.environ.get("GITHUB_ACTIONS"):
+        text = str(report.longrepr)[-3000:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"\n::error title={report.nodeid} ({report.when})::{text}")
